@@ -823,7 +823,7 @@ $('#supFile').addEventListener('change', async e => {
     let wd = String(v(C.wd) ?? '').trim(); wd = !wd ? '' : /عادي|عادى|NOR/i.test(wd) ? 'NOR' : (wd.match(/\d+/) || [''])[0];
     let emb = String(v(C.emb) ?? '').trim(); emb = /مطرز/.test(emb) ? 'مطرز' : /عادي|عادى/.test(emb) ? 'عادي' : '';
     const d = parseDate(v(C.dt)); const code = cleanCode(v(C.code));
-    out.push({kind, st, fac: String(v(C.fac) ?? '').trim(), fab: String(v(C.fab) ?? '').trim(), code: /^\d{8,}$/.test(code) ? code : '', sl, ra: String(v(C.ra) ?? '').trim().toUpperCase(), wd, emb, qty, date: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '', note: String(v(C.note) ?? '').trim()});
+    out.push({kind, st, fac: String(v(C.fac) ?? '').trim(), fab: String(v(C.fab) ?? '').trim(), code: /^\d{11,}$/.test(code) ? code : '', pre: /^\d{3,10}$/.test(code) ? code : '', sl, ra: String(v(C.ra) ?? '').trim().toUpperCase(), wd, emb, qty, date: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '', note: String(v(C.note) ?? '').trim()});
   }
   S.supply = {file: f.name, at: new Date().toISOString(), rows: out}; SUPSIG = '';
   for (const r of out) if (r.code) { const k = keyOf(r.code, '', ''); if (!S.items[k]) touchItem(k, r.code, '', '', 'supply'); }
@@ -840,14 +840,14 @@ function calcSupply() {
   for (const r of S.supply.rows) {
     const res = {r, how: '', n: 0};
     if (r.code) { add(keyOf(r.code, '', ''), r.kind, r.qty); res.how = 'بالكود'; res.n = 1; SUPROWS.push(res); continue; }
-    const detailed = r.sl || r.ra || r.wd || r.emb;
+    const detailed = r.sl || r.ra || r.wd || r.emb || r.pre;
     const fabC = fabCodeByName(r.fab);
     if (r.kind === 'raw' && !detailed) {
       if (!fabC) { res.how = 'خامة مش معروفة في الشجرة'; SUPUN.push(res); SUPROWS.push(res); continue; }
       const x = FABIN[fabC] || (FABIN[fabC] = {qty: 0, rows: []}); x.qty += r.qty; x.rows.push(r); res.how = 'خام للخامة ' + fabC; res.n = 1; SUPROWS.push(res); continue;
     }
     const toks = normAr(r.fab).split(' ').filter(t => t.length > 1);
-    let cand = all.filter(it => { if (fabC) return it.fabC === fabC; const hay = normAr([it.fab, it.model, it.brand, it.name].join(' ')); return toks.length && toks.every(t => hay.includes(t)); });
+    let cand = all.filter(it => { if (r.pre) return String(it.code || it.u).startsWith(r.pre); if (fabC) return it.fabC === fabC; const hay = normAr([it.fab, it.model, it.brand, it.name].join(' ')); return toks.length && toks.every(t => hay.includes(t)); });
     cand = cand.filter(it => {
       const a = famAttrs(it);
       if (r.sl && a.sleeve !== r.sl) return false; if (r.emb && a.emb !== r.emb) return false;
@@ -875,7 +875,7 @@ function renderSupInfo() {
   if (!S.supply) { el.innerHTML = '<p class="muted">لسه ما اترفعش.</p>'; return; }
   const by = k => S.supply.rows.filter(r => r.kind === k).reduce((a, r) => a + r.qty, 0);
   el.innerHTML = `<div class="msg ${SUPUN.length ? 'inf' : 'ok'}">ملف <b>${esc(S.supply.file)}</b>: ${S.supply.rows.length} سطر — خام في الطريق ${fmt(by('raw'))} درزن، تحت الإنتاج ${fmt(by('prod'))}، منتج تام في المصنع ${fmt(by('done'))}.${SUPUN.length ? ` <b>${SUPUN.length} سطر ما اتربطش</b> (تحت).` : ' كل السطور اتربطت.'}</div>` +
-    tableHTML(['الحالة', 'المصنع', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : esc(how)}</td></tr>`));
+    tableHTML(['الحالة', 'المصنع', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code || r.pre)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : esc(how)}</td></tr>`));
 }
 
 /* ================= التوقع ================= */
