@@ -432,7 +432,7 @@ function defSettings() {
     factories: [{id: 'ryd', name: 'مصنع الرياض', lines: 1, off: [5]}, {id: 'egy', name: 'مصنع مصر', lines: 2, off: [5]}],
     capUnit: 'قطعة', caps: JSON.parse(JSON.stringify(DEF_CAPS)), capVer: 1,
     channels: 'تصدير=التصدير\nموقع=الموقع الإلكتروني\nالكترون=الموقع الإلكتروني',
-    exclWords: 'ادلاست', exclPref: '', skipWh: 'المخزون',
+    exclWords: 'ادلاست\nADDLAST\nADLAST', exclPref: '', skipWh: 'المخزون',
     tree: JSON.parse(JSON.stringify(DEFAULT_TREE))
   };
 }
@@ -494,15 +494,15 @@ function decode(code, name, unit) {
       d.model = nm.replace(/فنيلة|فنيله|فانيلة|فانيله|فنايل|سروال|سراويل|تي\s*هاتش|اناسي|أناسي|اكاف|إكاف|مقاس/g, '').replace(sz ? sz[1] : '@@', '').replace(/\s+/g, ' ').trim();
       d.color = /اسود|أسود/.test(nm) ? 'اسود' : /ملون/.test(nm) ? 'ملون' : '';
     }
-  } else if (d.kind === 'mix' || d.ratioC === '98' || d.ratio === 'مشكل بالقطعة') d.seg = 'mix';
+  } else if (d.kind === 'mix' || d.ratioC === '98' || d.ratio === 'مشكل بالقطعة' || (d.kind === 'raw' && /^1/.test(code) && /مشكل|مشكله/.test(nm))) d.seg = 'mix';
   else if (d.kind === 'std') d.seg = ((T.thobeModels || []).includes(d.modelC) || /ثوب/.test(nm)) ? 'thobe' : 'jal';
   else d.seg = /ثوب/.test(nm) ? 'thobe' : 'other';
   return d;
 }
 const lines = s => String(s || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
 function isExcluded(code, name) {
-  const nm = String(name || '');
-  if (lines(S.set.exclWords).some(w => nm.includes(w))) return true;
+  const nm = compactAr(name);
+  if (lines(S.set.exclWords).some(w => compactAr(w) && nm.includes(compactAr(w)))) return true;
   if (lines(S.set.exclPref).some(p => code.startsWith(p))) return true;
   return false;
 }
@@ -520,7 +520,7 @@ function touchItem(key, code, name, unit, src) {
 function refreshItems() {
   for (const it of Object.values(S.items)) {
     if (it.fixed) continue;
-    Object.assign(it, decode(it.code, it.name, topUnit(it)));
+    Object.assign(it, decode(it.code, it.name, topUnit(it))); if (isExcluded(it.code || '', it.name)) it.seg = 'excl';
     it.u = it.u; // المفتاح ثابت
     it.unit = topUnit(it);
     it.unitConflict = Object.keys(it.units || {}).length > 1;
@@ -975,6 +975,9 @@ function planItem(it, P) {
     const twAvail = stockOf(tk) + tp.up + tp.inc - preCons(tw, P); const twDem = qs.reduce((a, qi) => a + forecast(tk, qi, tw.seg), 0);
     altIn += Math.max(0, twAvail - twDem);
   }
+  // البديل بيغطي العجز بس (مش بيتضاف لو الصنف مكفي نفسه)
+  const ownGap = Math.max(0, F.reduce((x, y) => x + y, 0) - (stock + m.up + m.inc - pre));
+  altIn = Math.min(altIn, ownGap);
   const avail0 = stock + m.up + m.inc - pre + altIn;
   const preShort = Math.max(0, -avail0);
   let avail = Math.max(0, avail0);
@@ -993,7 +996,7 @@ function planItem(it, P) {
   }
   return {it, F, stock, up: m.up, inc: m.inc, altIn, pre, preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
 }
-function itemsOfSeg(seg) { return Object.values(S.items).filter(it => seg === 'all' || it.seg === seg); }
+function itemsOfSeg(seg) { return Object.values(S.items).filter(it => it.seg !== 'excl' && (seg === 'all' || it.seg === seg)); }
 const GROUPS = {
   fam: it => famKey(it), item: it => it.u, fab: it => it.fab || it.fabC || '(فاضي)', model: it => it.model || it.modelC || '(فاضي)', ratio: it => it.ratio || '(فاضي)', color: it => it.color || '(فاضي)',
   fab_ratio: it => (it.fab || '(فاضي)') + ' | ' + (it.ratio || '(فاضي)'), fab_model: it => (it.fab || '(فاضي)') + ' | ' + (it.model || '(فاضي)'), fab_color: it => (it.fab || '(فاضي)') + ' | ' + (it.color || '(فاضي)')
