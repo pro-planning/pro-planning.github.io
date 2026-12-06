@@ -432,7 +432,7 @@ function decode(code, name, unit) {
       parts(c.slice(1, 3), c[3], c.slice(4, 6), c.slice(8, 10), c[10]);
       d.kind = 'std';
       if (L === 14) { d.u = code.slice(0, 11); d.serial = code.slice(11); }
-      if (L === 17) { d.serial = code.slice(11, 14); if (/قطع/.test(unit || '')) d.ratio = 'مشكل بالقطعة'; }
+      if (L === 17) { d.serial = code.slice(11, 14); d.ratio = 'مشكل بالقطعة'; } // كود 17 رقم = مشكل بالقطعة دايمًا
     } else if (L === 13 && (m = code.match(/^(.{8})98([1-4])(\d{2})$/))) {
       parts(code.slice(1, 3), code[3], code.slice(4, 6), null, m[2]); d.ratioC = m[3]; d.ratio = m[3]; d.kind = 'mix';
     } else if (L === 12 && (m = code.match(/^(.{9})98([1-4])$/))) {
