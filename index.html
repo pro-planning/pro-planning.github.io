@@ -91,6 +91,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   <button data-t="stock">المخزون والمدخلات</button>
   <button data-t="plan">التوقع والعجز</button>
   <button data-t="fab">الخامات والمواعيد</button>
+  <button data-t="sch">خطة الإنتاج والطاقات</button>
   <button data-t="po">أمر إنتاج من خام متاح</button>
   <button data-t="set">الإعدادات</button>
 </nav>
@@ -200,8 +201,18 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <div id="poMsg"></div>
     <div id="poTable"></div>
   </div>
-  <div class="card"><h2>طاقات المصانع والخطوط</h2>
-    <p class="muted">هتتضاف لما يوصل ملف الطاقات والأهداف: توزيع أوامر الإنتاج على الشهور حسب طاقة كل خط، وتعليم الشهور اللي فيها ضغط.</p>
+</section>
+
+<!-- ============ خطة الإنتاج ============ -->
+<section class="tab" id="t-sch">
+  <div class="card"><h2>خطة الإنتاج على المصانع</h2>
+    <p class="muted">كل عجز في ربع بيتحول لأمر إنتاج على مصنع المسار بتاع خامته. الأوامر بتتجدول بالأقرب ميعادًا الأول، ومش بتبدأ قبل وصول الخام للمصنع (من الكاليندر، أو النهارده + مدة تجهيز وشحن الخام لو لسه ما اتطلبش). الطاقة اليومية = هدف الخط × عدد الخطوط. الفترة نفسها اللي في تبويب "التوقع والعجز".</p>
+    <div class="row"><div class="seg" id="schSeg"></div><button class="s" id="schExport">تصدير إكسل</button></div>
+    <div id="schInfo"></div>
+    <h3>تحميل المصانع بالشهر</h3>
+    <div id="schLoad"></div>
+    <h3>أوامر الإنتاج</h3>
+    <div id="schJobs"></div>
   </div>
 </section>
 
@@ -223,6 +234,15 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <p class="muted">المراحل المعلّمة "قبل وصول الخام" هي اللي بتتحسب قبل تاريخ الوصول اللي بتختاره في الكاليندر. الباقي بعده.</p>
     <div id="sRoutes"></div>
     <button class="s" id="addRoute">+ مسار جديد</button>
+  </div>
+
+  <div class="card"><h2>المصانع والطاقات</h2>
+    <div id="sFactories"></div>
+    <div class="row"><label class="f">وحدة أهداف الإنتاج اليومية<select id="sCapUnit"><option value="قطعة">قطعة</option><option value="درزن">درزن</option></select></label></div>
+    <h3>هدف الإنتاج اليومي للخط الواحد</h3>
+    <p class="muted">مطرز/عادي بيتحدد من اسم الموديل (فيه "مطرز" أو "مطعم" = مطرز). السطر اللي نوعه * بيطبق على الاتنين.</p>
+    <div id="sCaps"></div>
+    <button class="s" id="addCap">+ سطر</button>
   </div>
 
   <div class="card"><h2>استهلاك القماش (ياردة لكل درزن)</h2>
@@ -252,7 +272,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 </main>
 
 <script>const DEFAULT_TREE = {
-fabric:{"01":"كوشوبو","02":"بولستر عادي","03":"قطن باكستاني","04":"كتان راقي","05":"كتان  سولد","06":"بولستر لمعة","07":"عماني اورانج","08":"شتوي","09":"ميتلك","10":"سبن","11":"شتوي عادي","12":"مغربي","13":"كوشوبو ( صيني )","14":"كتان راقي كروان","15":"فلافل","16":"جكار","17":"ثري دي","18":"بلازا","19":"البركة","20":"اناسي","21":"بولي كات","22":"سبن كوري 2025","23":"كروما","24":"بوليستر ستار تكس","25":"قطن 25","26":"بوليستر ستار تكس 2","28":"برايم","30":"قطن راقي (هاي قطن)","31":"قطن راقي (هاي قطن) spichal","32":"فاس","34":"برو","35":"مودال","36":"هاي ريون","37":"رويال","38":"سبن لكزس","39":"سبن كامرى","40":"طقم كتان راقي جلابية + سروال","41":"كتان راقي سادة","42":"شانيه ( ترند ادلاست )","43":"سيلفر بلص","44":"ريفال","50":"احرامات","61":"بوليستر لمعة سادة","62":"ساتان","63":"مغربى قطن","64":"لكزس شاين","65":"سبن بولستر","66":"قطن صينى","67":"ORIGINAL MORCCO","68":"كولى","69":"centuryسينشري","70":"رينج جولد","72":"سبن جدة المتاجر","73":"موروكو شاين  moroco shine","74":"سار SAR","75":"ستان مغربي مقلم رفيع","76":"ستان مغربي مقلم عريض","77":"لمحات ( الجديعي )","78":"العزم ( الجديعي )","79":"سيهان","80":"كستور شتوي","81":"مودال تويل","90":"افضل","99":"كتان راقي (تجريبي )"},
+fabric:{"01":"كوشوبو","02":"بولستر عادي","03":"قطن باكستاني","04":"كتان راقي","05":"كتان  سولد","06":"بولستر لمعة","07":"عماني اورانج","08":"شتوي","09":"ميتلك","10":"سبن","11":"شتوي عادي","12":"مغربي","13":"كوشوبو ( صيني )","14":"كتان راقي كروان","15":"فلافل","16":"جكار","17":"ثري دي","18":"بلازا","19":"البركة","20":"اناسي","21":"بولي كات","22":"سبن كوري 2025","23":"كروما","24":"بوليستر ستار تكس","25":"قطن 25","26":"بوليستر ستار تكس 2","28":"برايم","30":"قطن راقي (هاي قطن)","31":"قطن راقي (هاي قطن) spichal","32":"فاس","34":"برو","35":"مودال","36":"هاي ريون","37":"رويال","38":"سبن لكزس","39":"سبن كامرى","40":"طقم كتان راقي جلابية + سروال","41":"كتان راقي سادة","42":"شانيه ( ترند ادلاست )","43":"سيلفر بلص","44":"ريفال","45":"ميلان ( قرباني )","50":"احرامات","61":"بوليستر لمعة سادة","62":"ساتان","63":"مغربى قطن","64":"لكزس شاين","65":"سبن بولستر","66":"قطن صينى","67":"ORIGINAL MORCCO","68":"كولى","69":"centuryسينشري","70":"رينج جولد","72":"سبن جدة المتاجر","73":"موروكو شاين  moroco shine","74":"سار SAR","75":"ستان مغربي مقلم رفيع","76":"ستان مغربي مقلم عريض","77":"لمحات ( الجديعي )","78":"العزم ( الجديعي )","79":"سيهان","80":"كستور شتوي","81":"مودال تويل","90":"افضل","99":"كتان راقي (تجريبي )"},
 brand:{"1":"إكاف","2":"اكاف بلو","3":"القلعة","4":"أناسي","5":"تي هاتش","6":"مودرن","7":"اكاف اورانج","8":"ترند","9":"مكتان","0":"اكاف دايموند"},
 model:{"01":"نص كم مطرز","02":"نص كم عادي","03":"كم طويل مطرز","04":"كم طويل عادي","05":"كم طويل مع قبع","06":"كم طويل مطرز مع قبع","07":"عماني عادي","08":"عماني مطرز","09":"مغربي مطرز نص كم","10":"مغربي قيطان نص كم","11":"NEW small chest","12":"مغربي قيطان + شريط نص كم (مخصر)","13":"مغربي قيطان + مطرز كم طويل  (مخصر)","14":"مغربي شريط كم طويل  ( مخصر )","15":"كم طويل مع قبع ( مخصر )","16":"كم طويل مطرز مع قبع ( مخصر )","17":"ثوب سعودي مطرز / مطعم","18":"ثوب سعودي مطرز","19":"مغربي مطرز ( مخصر )","20":"مغربي قيطان ( مخصر )","21":"مغربي قيطان + شريط كم طويل","22":"مغربي قيطان + شريط نص كم","23":"ثوب سعودي مطعم","24":"ثوب سعودى ساده","25":"نصف كم عادى عرض 28","26":"نص كم مطرز مخصر 2 عرض 24","27":"نص كم عادي مخصر 2","28":"كم عادى عرض 28","29":"كويتي نصف كم عادى","30":"كويتى نصف كم عرض 22","31":"كويتى نصف كم عرض 24","32":"كويتي شيتوي عادي","33":"كويتى نصف كم عرض 26","34":"كم طويل مطرز مخصر 2","35":"كم طويل عادي مخصر 2","36":"كويتي نص مطرز","37":"كويتي نص مطرز مخصر 1","38":"كويتي نص مطرز مخصر 2","39":"نصف كم مطرز عرض 28","40":"كم مطرز عرض 28","41":"نصف كم عادى عرض 30","42":"كم عادى عرض 30","43":"نصف كم مطرز عرض 30","44":"كم مطرز عرض 30","45":"كم طويل مع قبع ( مخصر2 )","46":"كم طويل مطرز مع قبع ( مخصر2 )","47":"عماني عادي ( مخصر 2)","48":"عماني مطرز ( مخصر2 )","49":"مغربي قيطان + مطرز كم طويل","50":"مغربي قيطان - 3/4 كم","51":"مغربى عادى كم طويل","52":"مغربى مطرز كم طويل","53":"نصف كم عادى عرض 32","54":"كم عادى عرض 32","55":"نصف كم مطرز عرض 32","56":"كم مطرز عرض 32","57":"نصف كم عادى عرض 34","58":"كم عادى عرض 34","59":"نصف كم مطرز عرض 34","60":"مغربي قيطان + شريط كم طويل (مخصر)","61":"نصف كم عادى(مخصر3)","62":"اماراتي /عرض عادي/ نص كم","63":"كم عادى(مخصر3)","64":"مغربى شريط كم طويل","65":"مغربى شريط نصف كم","66":"نصف كم عادى عرض 22","67":"كم عادى عرض 22","68":"نصف كم مطرز عرض 22","69":"كم مطرز عرض 22","70":"نصف كم عادى عرض 24","71":"كم عادى عرض 24","72":"نصف كم مطرز عرض 24","73":"كم مطرز عرض 24","74":"نصف كم عادى عرض 26","75":"كم عادى عرض 26","76":"نصف كم مطرز عرض 26","77":"كم مطرز عرض 26","78":"اماراتى كم مطرز عرض عادى","79":"اماراتى كم مطرز عرض مخصر(slim fit-22:24)","80":"اماراتى كم مطرز عرض(20)","81":"اماراتى كم مطرز عرض(22)","82":"اماراتى كم مطرز عرض(24)","83":"اماراتى كم مطرز عرض(26)","84":"اماراتى كم مطرز عرض(28)","85":"مودرن كم مطرزS","86":"مودرن كم مطرزM","87":"مودرن كم مطرز L","88":"مودرن كم مطرز XL","89":"مودرن كم مطرز XXL","90":"مودرن كم مطرز XXXL","91":"مودرن كم عادى S","92":"مودرن كم عادى M","93":"مودرن كم عادى L","94":"مودرن كم عادى XL","95":"مودرن كم عادى XXL","96":"مودرن كم عادى XXXL","97":"كم مطرز عرض 34","98":"نص كم مطرز 32/34","99":"نص كم عادي 32/34"},
 ratio:{"01":"A","02":"B","03":"C","04":"D","05":"E","06":"F","07":"G","08":"H","09":"Free Size","10":"I","11":"J","12":"K","13":"L","14":"Z","15":"NK","16":"P","17":"Q","19":"N","24":"24","25":"O","26":"ولادى سعودى ثوب /26","28":"28","30":"30","32":"32","34":"34","36":"36","38":"38","40":"40","42":"42","44":"44","46":"46","48":"48","50":"50","52":"52","54":"54","56":"56","58":"58","59":"2XL/54","60":"60","61":"2XL/56","62":"62","63":"2XL/58","64":"64","65":"M/60","66":"M/62","67":"L/62","68":"M/52","69":"L/52","70":"XL/52","71":"M/54","72":"M/56","73":"M/58","74":"L/54","75":"L/56","76":"L/58","77":"L/60","78":"XL/54","79":"XL/56","80":"XL/58","81":"XL/60","82":"XL/62","83":"2XL/60","84":"2XL/62","85":"S","86":"M","87":"L","88":"XL","89":"XXL","90":"XXXL","98":"مقاسات مشكلة","99":"SPECIAL"},
@@ -276,16 +296,20 @@ const dmy = d => d ? `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth
 const parseISO = s => { if (!s) return null; const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : null; };
 const addDays = (d, n) => new Date(d.getTime() + n * DAY);
 
+const DEF_CONS = [{"fab": "01", "model": "*", "y": 41.5}, {"fab": "02", "model": "*", "y": 37.5}, {"fab": "04", "model": "*", "y": 41.5}, {"fab": "06", "model": "*", "y": 41.5}, {"fab": "07", "model": "*", "y": 37.5}, {"fab": "08", "model": "*", "y": 39}, {"fab": "09", "model": "*", "y": 41.5}, {"fab": "22", "model": "*", "y": 38}, {"fab": "32", "model": "*", "y": 42}, {"fab": "34", "model": "*", "y": 39}, {"fab": "42", "model": "*", "y": 39}, {"fab": "43", "model": "*", "y": 41.5}, {"fab": "44", "model": "*", "y": 41.5}, {"fab": "45", "model": "*", "y": 41.5}, {"fab": "61", "model": "*", "y": 39}, {"fab": "64", "model": "*", "y": 39}];
+const DEF_CAPS = [{"fab": "01", "emb": "مطرز", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "01", "emb": "عادي", "ryd": 600, "egy": 500, "allow": "both", "note": ""}, {"fab": "02", "emb": "*", "ryd": 650, "egy": 400, "allow": "both", "note": ""}, {"fab": "04", "emb": "مطرز", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "04", "emb": "عادي", "ryd": 600, "egy": 500, "allow": "both", "note": ""}, {"fab": "06", "emb": "*", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "07", "emb": "*", "ryd": 650, "egy": 400, "allow": "both", "note": ""}, {"fab": "08", "emb": "*", "ryd": 550, "egy": 400, "allow": "both", "note": ""}, {"fab": "09", "emb": "*", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "22", "emb": "*", "ryd": 350, "egy": 500, "allow": "both", "note": ""}, {"fab": "32", "emb": "*", "ryd": 650, "egy": 500, "allow": "both", "note": "وممكن في الهند"}, {"fab": "34", "emb": "*", "ryd": 350, "egy": 500, "allow": "both", "note": ""}, {"fab": "42", "emb": "*", "ryd": 650, "egy": 500, "allow": "both", "note": ""}, {"fab": "43", "emb": "*", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "44", "emb": "*", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "45", "emb": "*", "ryd": 600, "egy": 500, "allow": "egy", "note": ""}, {"fab": "64", "emb": "*", "ryd": 350, "egy": 500, "allow": "both", "note": ""}];
 function defSettings() {
   return {
     weights: [50, 30, 20], safety: 0, buffer: 0, pre: 1,
     growth: {jal: 0, thobe: 0, under: 0, mix: 0, other: 0},
     routes: [
-      {id: 'ryd', name: 'خام ← مصنع الرياض', stages: [{n: 'تجهيز القماش', d: 90, pre: 1}, {n: 'شحن القماش للمصنع', d: 30, pre: 1}, {n: 'إنتاج', d: 30, pre: 0}]},
-      {id: 'egy', name: 'خام ← مصنع مصر', stages: [{n: 'تجهيز القماش', d: 90, pre: 1}, {n: 'شحن القماش لمصر', d: 30, pre: 1}, {n: 'إنتاج', d: 30, pre: 0}, {n: 'شحن الجاهز لمستودع السعودية', d: 10, pre: 0}]},
-      {id: 'rdy', name: 'جاهز (الهند / مصر)', stages: [{n: 'تصنيع وتجهيز', d: 60, pre: 1}, {n: 'شحن للسعودية', d: 30, pre: 0}]}
+      {id: 'ryd', name: 'خام ← مصنع الرياض', factory: 'ryd', stages: [{n: 'تجهيز القماش', d: 90, pre: 1}, {n: 'شحن القماش للمصنع', d: 30, pre: 1}, {n: 'إنتاج', d: 30, pre: 0}]},
+      {id: 'egy', name: 'خام ← مصنع مصر', factory: 'egy', stages: [{n: 'تجهيز القماش', d: 90, pre: 1}, {n: 'شحن القماش لمصر', d: 30, pre: 1}, {n: 'إنتاج', d: 30, pre: 0}, {n: 'شحن الجاهز لمستودع السعودية', d: 10, pre: 0}]},
+      {id: 'rdy', name: 'جاهز (الهند / مصر)', factory: '', stages: [{n: 'تصنيع وتجهيز', d: 60, pre: 1}, {n: 'شحن للسعودية', d: 30, pre: 0}]}
     ],
-    defRoute: 'ryd', cons: [],
+    defRoute: 'ryd', cons: JSON.parse(JSON.stringify(DEF_CONS)),
+    factories: [{id: 'ryd', name: 'مصنع الرياض', lines: 1, off: [5]}, {id: 'egy', name: 'مصنع مصر', lines: 2, off: [5]}],
+    capUnit: 'قطعة', caps: JSON.parse(JSON.stringify(DEF_CAPS)), capVer: 1,
     channels: 'تصدير=التصدير\nموقع=الموقع الإلكتروني\nالكترون=الموقع الإلكتروني',
     exclWords: 'ادلاست', exclPref: '', skipWh: 'المخزون',
     tree: JSON.parse(JSON.stringify(DEFAULT_TREE))
@@ -684,7 +708,7 @@ const GROUPS = {
 
 /* ================= الرسم ================= */
 let curTab = 'dash';
-const segState = {sales: 'jal', stock: 'jal', plan: 'jal', fab: 'jal'};
+const segState = {sales: 'jal', stock: 'jal', plan: 'jal', fab: 'jal', sch: 'jal'};
 function segBar(id, key, cb) {
   const el = $(id);
   el.innerHTML = SEGS.map(([k, l]) => `<button data-k="${k}" class="${segState[key] === k ? 'on' : ''}">${l} <span class="muted" style="color:inherit;opacity:.7">${itemsOfSeg(k).length}</span></button>`).join('');
@@ -717,6 +741,10 @@ function renderDash() {
   const uc = Object.values(S.items).filter(i => i.unitConflict);
   if (uc.length) W.push(['err', `${uc.length} كود موحد ليه أكتر من وحدة (مثلاً درزن وقطعة): ${uc.slice(0, 8).map(i => i.u).join('، ')}`]);
   if (!S.set.cons.length) W.push(['inf', 'استهلاكات القماش لسه ما اتسجلتش، فحساب الياردات وأمر الإنتاج من الخام مش هيشتغلوا.']);
+  const fabsUsed = [...new Set(Object.values(S.items).filter(i => /^\d\d$/.test(i.fabC) && (i.seg === 'jal' || i.seg === 'thobe')).map(i => i.fabC))];
+  const noC = fabsUsed.filter(f => !S.set.cons.some(c => c.fab === f)); const noK = fabsUsed.filter(f => !S.set.caps.some(c => c.fab === f));
+  if (noC.length) W.push(['inf', `خامات عليها مبيعات ومالهاش استهلاك: ${noC.map(f => f + ' ' + (S.set.tree.fabric[f] || '')).join('، ')}`]);
+  if (noK.length) W.push(['inf', `خامات عليها مبيعات ومالهاش طاقة إنتاج: ${noK.map(f => f + ' ' + (S.set.tree.fabric[f] || '')).join('، ')}`]);
   $('#dashWarn').innerHTML = W.map(([c, t]) => `<div class="msg ${c}">${t}</div>`).join('') || '<div class="msg ok">مفيش تنبيهات.</div>';
 }
 
@@ -935,21 +963,119 @@ $('#poExport').onclick = () => {
   download(`أمر إنتاج - خامة ${fab}.xlsx`, aoa, 'أمر الإنتاج');
 };
 
+
+/* ================= خطة الإنتاج والطاقات ================= */
+const WD = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+const embKind = it => /مطرز|مطعم/.test(it.model || '') ? 'مطرز' : 'عادي';
+function capRow(fabC, emb) { const C = S.set.caps; return C.find(c => c.fab === fabC && c.emb === emb) || C.find(c => c.fab === fabC && (c.emb === '*' || !c.emb)); }
+function facById(id) { return S.set.factories.find(f => f.id === id); }
+function rateDz(row, fid) { const f = facById(fid); if (!row || !f) return 0; return (+row[fid] || 0) * (+f.lines || 1) / (S.set.capUnit === 'قطعة' ? 12 : 1); }
+function afterProdDays(r) { const i = r.stages.findIndex(st => /إنتاج|انتاج/.test(st.n)); if (i < 0) return routeDays(r).post; return r.stages.slice(i + 1).reduce((a, st) => a + (+st.d || 0), 0); }
+let lastSch = null;
+function renderSch() {
+  calcQT(); const P = planParams(); const T = today(); const H = 1100;
+  const facs = S.set.factories;
+  const cap = {}, use = {}; for (const f of facs) { cap[f.id] = []; use[f.id] = {}; for (let d = 0; d < H; d++) cap[f.id].push((f.off || []).includes(addDays(T, d).getDay()) ? 0 : 1); }
+  const jobs = [], skipped = {noCap: [], ext: []};
+  for (const it of itemsOfSeg(segState.sch)) {
+    const r = planItem(it, P); if (r.totShort + r.preShort <= 0.0001) continue;
+    const route = routeOf(it.fabC); const emb = embKind(it); const row = capRow(it.fabC, emb);
+    let fid = route.factory, moved = '';
+    if (!fid) { skipped.ext.push(it.u); continue; }
+    if (row && row.allow && row.allow !== 'both' && row.allow !== fid) { fid = row.allow; moved = 'اتحول لـ ' + (facById(fid) || {}).name; }
+    const rate = rateDz(row, fid);
+    if (!rate) { skipped.noCap.push(it.u + ' (' + (it.fab || it.fabC) + ' ' + emb + ')'); continue; }
+    const fp = S.fabPlan[it.fabC] || {}; const arr = parseISO(fp.arrival);
+    const early = arr ? (arr > T ? arr : T) : addDays(T, routeDays(route).pre);
+    const after = afterProdDays(route);
+    r.SH.forEach((q, i) => {
+      const qty = q + (i === r.first ? r.preShort : 0); if (qty <= 0.0001) return;
+      const due = addDays(qStart(P.qs[i]), -(+S.set.buffer || 0) - after);
+      jobs.push({it, fid, emb, moved, rate, qty, dz: qty * unitFactor(it.unit), qi: P.qs[i], early, due, arrKnown: !!arr});
+    });
+  }
+  jobs.sort((a, b) => a.due - b.due || a.early - b.early);
+  for (const j of jobs) {
+    let need = j.dz / j.rate; j.days = need; let d = Math.max(0, Math.round((j.early - T) / DAY)); j.start = null; j.finish = null;
+    const C = cap[j.fid];
+    while (need > 1e-9 && d < H) {
+      const take = Math.min(C[d], need);
+      if (take > 0) { C[d] -= take; need -= take; if (!j.start) j.start = addDays(T, d); j.finish = addDays(T, d); const mk = iso(addDays(T, d)).slice(0, 7); const u = use[j.fid][mk] || (use[j.fid][mk] = {days: 0, dz: 0}); u.days += take; u.dz += take * j.rate; }
+      d++;
+    }
+    j.late = !j.finish ? null : Math.round((j.finish - j.due) / DAY);
+  }
+  lastSch = {P, jobs, use, skipped};
+  // تحميل بالشهر
+  const months = []; const lastFinish = jobs.reduce((m, j) => j.finish && j.finish > m ? j.finish : m, addDays(T, 60));
+  for (let m = new Date(T.getFullYear(), T.getMonth(), 1); m <= lastFinish; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) months.push(m);
+  const avail = (f, m) => { let n = 0; for (let d = new Date(Math.max(m, T)); d.getMonth() === m.getMonth(); d = addDays(d, 1)) if (!(f.off || []).includes(d.getDay())) n++; return n; };
+  $('#schLoad').innerHTML = tableHTML(['الشهر', ...facs.flatMap(f => [[f.name + ' — أيام شغل', 'q'], [f.name + ' — مستخدم', 'q'], [f.name + ' — التحميل', 'q'], [f.name + ' — درازن', 'q']])],
+    months.map(m => { const mk = iso(m).slice(0, 7); return `<tr><td>${mk}</td>${facs.map(f => { const a = avail(f, m), u = use[f.id][mk] || {days: 0, dz: 0}; const p = a ? u.days / a * 100 : 0; return `<td class="n">${a}</td><td class="n">${fmt(u.days)}</td><td><span class="tag ${p >= 99.5 ? 'r' : p >= 80 ? 'o' : p > 0 ? 'g' : 'b'}">${Math.round(p)}%</span></td><td class="n">${fmt(u.dz)}</td>`; }).join('')}</tr>`; }));
+  const late = jobs.filter(j => j.late > 0).length;
+  $('#schInfo').innerHTML = `<div class="msg ${late ? 'err' : 'ok'}">${jobs.length} أمر إنتاج${late ? ` — ${late} منهم هيخلص بعد ميعاده` : ' — كلهم في الميعاد'}.</div>` +
+    (skipped.noCap.length ? `<div class="msg err">${skipped.noCap.length} صنف عليه عجز بس خامته مالهاش طاقة متسجلة: ${skipped.noCap.slice(0, 8).join('، ')}${skipped.noCap.length > 8 ? '…' : ''}</div>` : '') +
+    (skipped.ext.length ? `<div class="msg inf">${skipped.ext.length} صنف على مسار "جاهز" من بره، مش داخلين في طاقة المصانع.</div>` : '');
+  const st = j => j.late == null ? '<span class="tag r">مالقاش طاقة في الفترة</span>' : j.late > 0 ? `<span class="tag r">متأخر ${j.late} يوم</span>` : `<span class="tag g">في الميعاد</span>`;
+  $('#schJobs').innerHTML = jobs.length ? `<p class="muted">${jobs.length} أمر${jobs.length > LIMIT ? ` (معروض أول ${LIMIT})` : ''}</p>` + tableHTML(['الكود الموحد', 'اسم الصنف', 'الخامة', 'مطرز/عادي', 'المصنع', 'للربع', 'الكمية', 'الوحدة', 'درازن', 'طاقة/يوم (درزن)', 'أيام', 'الخام يوصل', 'يبدأ', 'يخلص', 'لازم يخلص قبل', 'الحالة'],
+    jobs.slice(0, LIMIT).map(j => `<tr><td class="code">${esc(j.it.u)}</td><td>${esc(j.it.name)}</td><td>${esc(j.it.fab)}</td><td>${j.emb}</td><td>${esc((facById(j.fid) || {}).name)}${j.moved ? ` <span class="tag o">${esc(j.moved)}</span>` : ''}</td><td>${qLabel(j.qi)}</td><td class="n">${fmt(j.qty)}</td><td>${esc(j.it.unit)}</td><td class="n">${fmt(j.dz)}</td><td class="n">${fmt(j.rate)}</td><td class="n">${fmt(j.days)}</td><td>${dmy(j.early)}${j.arrKnown ? '' : ' <span class="muted">(لو اتطلب النهارده)</span>'}</td><td>${dmy(j.start)}</td><td>${dmy(j.finish)}</td><td>${dmy(j.due)}</td><td>${st(j)}</td></tr>`)) : '<p class="muted">مفيش عجز في الفترة دي.</p>';
+}
+$('#schExport').onclick = () => {
+  if (!lastSch) return; const {jobs, use} = lastSch; const wb = XLSX.utils.book_new();
+  const a1 = [['الكود الموحد', 'اسم الصنف', 'الخامة', 'الموديل', 'الريشيو', 'اللون', 'مطرز/عادي', 'المصنع', 'للربع', 'الكمية', 'الوحدة', 'درازن', 'طاقة/يوم (درزن)', 'أيام', 'الخام يوصل', 'يبدأ', 'يخلص', 'لازم يخلص قبل', 'تأخير (يوم)'],
+    ...jobs.map(j => [j.it.u, j.it.name, j.it.fab, j.it.model, j.it.ratio, j.it.color, j.emb, (facById(j.fid) || {}).name, qLabel(j.qi), r3(j.qty), j.it.unit, r3(j.dz), r3(j.rate), r3(j.days), dmy(j.early), dmy(j.start), dmy(j.finish), dmy(j.due), j.late == null ? 'مالقاش طاقة' : Math.max(0, j.late)])];
+  const a2 = [['المصنع', 'الشهر', 'أيام مستخدمة', 'درازن']]; for (const f of S.set.factories) for (const [mk, u] of Object.entries(use[f.id]).sort()) a2.push([f.name, mk, r3(u.days), r3(u.dz)]);
+  for (const [n, a] of [['أوامر الإنتاج', a1], ['تحميل المصانع', a2]]) { const ws = XLSX.utils.aoa_to_sheet(a); ws['!views'] = [{RTL: true}]; XLSX.utils.book_append_sheet(wb, ws, n); }
+  XLSX.writeFile(wb, `خطة الإنتاج - ${SEGN[segState.sch]}.xlsx`);
+};
+function renderCaps() {
+  const F = S.set.factories;
+  $('#sFactories').innerHTML = tableHTML(['المصنع', 'عدد الخطوط', 'الإجازة الأسبوعية', ''], F.map((f, i) => `<tr><td><input data-fi="${i}" data-f="name" value="${esc(f.name)}" style="width:160px"></td><td><input type="number" data-fi="${i}" data-f="lines" value="${f.lines}"></td><td>${WD.map((w, d) => `<label style="margin-left:8px"><input type="checkbox" data-fi="${i}" data-off="${d}" ${(f.off || []).includes(d) ? 'checked' : ''}>${w}</label>`).join('')}</td><td><button class="d sm" data-fdel="${i}">×</button></td></tr>`)) + '<button class="s sm" id="addFac" style="margin-top:6px">+ مصنع</button>';
+  $('#sCapUnit').value = S.set.capUnit;
+  const allowOpts = v => `<option value="both" ${v === 'both' ? 'selected' : ''}>أي مصنع</option>` + F.map(f => `<option value="${f.id}" ${v === f.id ? 'selected' : ''}>${esc(f.name)} بس</option>`).join('');
+  $('#sCaps').innerHTML = tableHTML(['كود الخامة', 'الخامة', 'النوع', ...F.map(f => f.name), 'المصنع المسموح', 'ملاحظة', ''], S.set.caps.map((c, i) => `<tr><td><input data-ci="${i}" data-f="fab" value="${esc(c.fab)}" style="width:50px"></td><td>${esc(S.set.tree.fabric[c.fab] || '')}</td>
+    <td><select data-ci="${i}" data-f="emb">${['*', 'مطرز', 'عادي'].map(e => `<option ${c.emb === e ? 'selected' : ''}>${e}</option>`).join('')}</select></td>
+    ${F.map(f => `<td><input type="number" data-ci="${i}" data-f="${f.id}" value="${c[f.id] ?? ''}"></td>`).join('')}
+    <td><select data-ci="${i}" data-f="allow">${allowOpts(c.allow || 'both')}</select></td><td><input data-ci="${i}" data-f="note" value="${esc(c.note || '')}" style="width:140px"></td><td><button class="d sm" data-cpdel="${i}">×</button></td></tr>`));
+}
+$('#sFactories').addEventListener('change', e => {
+  const t = e.target, f = S.set.factories[+t.dataset.fi]; if (!f) return;
+  if (t.dataset.off != null) { const d = +t.dataset.off; f.off = (f.off || []).filter(x => x !== d); if (t.checked) f.off.push(d); }
+  else if (t.dataset.f === 'lines') f.lines = num(t.value); else f.name = t.value;
+  renderCaps(); renderRoutes();
+});
+$('#sFactories').addEventListener('click', e => {
+  if (e.target.id === 'addFac') { S.set.factories.push({id: 'f' + Date.now(), name: 'مصنع جديد', lines: 1, off: [5]}); renderCaps(); renderRoutes(); }
+  if (e.target.dataset.fdel != null) { if (S.set.factories.length < 2) return alert('لازم يفضل مصنع واحد.'); const f = S.set.factories.splice(+e.target.dataset.fdel, 1)[0]; S.set.routes.forEach(r => { if (r.factory === f.id) r.factory = ''; }); renderCaps(); renderRoutes(); }
+});
+$('#sCaps').addEventListener('change', e => {
+  const t = e.target, c = S.set.caps[+t.dataset.ci]; if (!c) return; const f = t.dataset.f;
+  c[f] = ['fab', 'emb', 'allow', 'note'].includes(f) ? t.value.trim() : num(t.value); if (f === 'fab') c.fab = c.fab.padStart(2, '0'); renderCaps();
+});
+$('#sCaps').addEventListener('click', e => { if (e.target.dataset.cpdel != null) { S.set.caps.splice(+e.target.dataset.cpdel, 1); renderCaps(); } });
+$('#addCap').onclick = () => { S.set.caps.push({fab: '', emb: '*', allow: 'both', note: ''}); renderCaps(); };
+$('#sCapUnit').onchange = e => S.set.capUnit = e.target.value;
+
 /* ================= الإعدادات ================= */
 function renderSettings() {
   const s = S.set;
   $('#sWeights').value = s.weights.join(','); $('#sSafety').value = s.safety; $('#sBuffer').value = s.buffer; $('#sPre').value = String(s.pre);
   $('#sGrowth').innerHTML = SEGS.filter(x => x[0] !== 'all').map(([k, l]) => `<label class="f">${l}<input type="number" step="any" data-g="${k}" value="${s.growth[k] ?? 0}"></label>`).join('');
+  renderRoutes();
+  renderCons(); renderCaps();
+  $('#sChannels').value = s.channels; $('#sExclWords').value = s.exclWords; $('#sExclPref').value = s.exclPref; $('#sSkipWh').value = s.skipWh;
+  $('#sTree').value = JSON.stringify(s.tree, null, 1);
+}
+function renderRoutes() {
+  const s = S.set;
   $('#sRoutes').innerHTML = s.routes.map((r, ri) => `<div class="card" style="background:var(--g)"><div class="row"><input type="text" data-r="${ri}" data-f="name" value="${esc(r.name)}" style="width:240px">
     <label class="chk"><label><input type="radio" name="defRoute" value="${r.id}" ${s.defRoute === r.id ? 'checked' : ''}> المسار الافتراضي</label></label>
+    <label class="f">المصنع<select data-r="${ri}" data-f="factory"><option value="">بره (جاهز)</option>${s.factories.map(f => `<option value="${f.id}" ${r.factory === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
     <b>الإجمالي: ${routeDays(r).tot} يوم</b> <span class="muted">(قبل وصول الخام ${routeDays(r).pre} — بعده ${routeDays(r).post})</span>
     <button class="d sm" data-rdel="${ri}">حذف المسار</button></div>
     ${r.stages.map((st, si) => `<div class="stage"><input type="text" data-r="${ri}" data-s="${si}" data-f="n" value="${esc(st.n)}"><input type="number" data-r="${ri}" data-s="${si}" data-f="d" value="${st.d}"> يوم
       <label class="chk"><label><input type="checkbox" data-r="${ri}" data-s="${si}" data-f="pre" ${st.pre ? 'checked' : ''}> قبل وصول الخام</label></label><button class="d sm" data-sdel="${ri}:${si}">×</button></div>`).join('')}
     <button class="s sm" data-sadd="${ri}">+ مرحلة</button></div>`).join('');
-  renderCons();
-  $('#sChannels').value = s.channels; $('#sExclWords').value = s.exclWords; $('#sExclPref').value = s.exclPref; $('#sSkipWh').value = s.skipWh;
-  $('#sTree').value = JSON.stringify(s.tree, null, 1);
 }
 function renderCons() {
   const C = S.set.cons;
@@ -957,17 +1083,17 @@ function renderCons() {
 }
 $('#sRoutes').addEventListener('input', e => {
   const t = e.target; const r = S.set.routes[+t.dataset.r]; if (!r) return;
-  if (t.dataset.s == null) { if (t.dataset.f === 'name') r.name = t.value; return; }
+  if (t.dataset.s == null) { if (t.dataset.f === 'name') r.name = t.value; if (t.dataset.f === 'factory') r.factory = t.value; return; }
   const st = r.stages[+t.dataset.s]; if (t.dataset.f === 'pre') st.pre = t.checked ? 1 : 0; else if (t.dataset.f === 'd') st.d = num(t.value); else st.n = t.value;
 });
-$('#sRoutes').addEventListener('change', e => { if (e.target.name === 'defRoute') S.set.defRoute = e.target.value; else if (e.target.dataset.f === 'd' || e.target.dataset.f === 'pre') renderSettings(); });
+$('#sRoutes').addEventListener('change', e => { if (e.target.name === 'defRoute') S.set.defRoute = e.target.value; else if (e.target.dataset.f === 'd' || e.target.dataset.f === 'pre') renderRoutes(); });
 $('#sRoutes').addEventListener('click', e => {
   const t = e.target;
-  if (t.dataset.rdel != null) { if (S.set.routes.length < 2) return alert('لازم يفضل مسار واحد على الأقل.'); const r = S.set.routes.splice(+t.dataset.rdel, 1)[0]; if (S.set.defRoute === r.id) S.set.defRoute = S.set.routes[0].id; renderSettings(); }
-  if (t.dataset.sdel) { const [a, b] = t.dataset.sdel.split(':').map(Number); S.set.routes[a].stages.splice(b, 1); renderSettings(); }
-  if (t.dataset.sadd != null) { S.set.routes[+t.dataset.sadd].stages.push({n: 'مرحلة', d: 0, pre: 0}); renderSettings(); }
+  if (t.dataset.rdel != null) { if (S.set.routes.length < 2) return alert('لازم يفضل مسار واحد على الأقل.'); const r = S.set.routes.splice(+t.dataset.rdel, 1)[0]; if (S.set.defRoute === r.id) S.set.defRoute = S.set.routes[0].id; renderRoutes(); }
+  if (t.dataset.sdel) { const [a, b] = t.dataset.sdel.split(':').map(Number); S.set.routes[a].stages.splice(b, 1); renderRoutes(); }
+  if (t.dataset.sadd != null) { S.set.routes[+t.dataset.sadd].stages.push({n: 'مرحلة', d: 0, pre: 0}); renderRoutes(); }
 });
-$('#addRoute').onclick = () => { S.set.routes.push({id: 'r' + Date.now(), name: 'مسار جديد', stages: [{n: 'تجهيز القماش', d: 90, pre: 1}, {n: 'إنتاج', d: 30, pre: 0}]}); renderSettings(); };
+$('#addRoute').onclick = () => { S.set.routes.push({id: 'r' + Date.now(), name: 'مسار جديد', stages: [{n: 'تجهيز القماش', d: 90, pre: 1}, {n: 'إنتاج', d: 30, pre: 0}]}); renderRoutes(); };
 $('#sCons').addEventListener('input', e => { const t = e.target; const c = S.set.cons[+t.dataset.c]; if (!c) return; c[t.dataset.f] = t.dataset.f === 'y' ? num(t.value) : t.value.trim(); });
 $('#sCons').addEventListener('change', () => renderCons());
 $('#sCons').addEventListener('click', e => { if (e.target.dataset.cdel != null) { S.set.cons.splice(+e.target.dataset.cdel, 1); renderCons(); } });
@@ -977,7 +1103,7 @@ $('#consFile').addEventListener('change', async e => {
   const wb = await readBook(f); const rows = sheetRows(wb, wb.SheetNames[0]);
   let hr = 0; for (let r = 0; r < Math.min(rows.length, 25); r++) if ((rows[r] || []).some(c => typeof c === 'string' && /خام|استهلاك/.test(c))) { hr = r; break; }
   const H = (rows[hr] || []).map(x => String(x ?? '').trim());
-  const fi = guessCol(H, [/كود\s*الخام/, /الخام/]), mi = guessCol(H, [/كود\s*الموديل/, /الموديل/]), yi = guessCol(H, [/استهلاك|ياردة|يارده/]);
+  const fi = guessCol(H, [/كود\s*الخام/, /^الكود$/, /الخام/]), mi = guessCol(H, [/كود\s*الموديل/, /الموديل/]), yi = guessCol(H, [/استهلاك|ياردة|يارده/]);
   if (fi < 0 || yi < 0) { alert('الملف لازم يبقى فيه عمود خامة وعمود استهلاك. ابعتهولي في المحادثة لو شكله مختلف وأنا أظبط القراءة.'); return; }
   const byName = (map, v) => { const s = String(v ?? '').trim(); if (!s) return '*'; if (/^\d+$/.test(s)) return s.padStart(2, '0'); if (s === '*') return '*'; const k = Object.keys(map).find(k => map[k].trim() === s); return k || s; };
   let n = 0;
@@ -991,7 +1117,7 @@ $('#saveSet').onclick = () => {
   s.weights = w; s.safety = num($('#sSafety').value); s.buffer = num($('#sBuffer').value); s.pre = +$('#sPre').value;
   $$('#sGrowth input').forEach(i => s.growth[i.dataset.g] = num(i.value));
   s.channels = $('#sChannels').value; s.exclWords = $('#sExclWords').value; s.exclPref = $('#sExclPref').value; s.skipWh = $('#sSkipWh').value;
-  s.cons = s.cons.filter(c => c.fab && c.y > 0);
+  s.cons = s.cons.filter(c => c.fab && c.y > 0); s.caps = s.caps.filter(c => c.fab);
   s.tree = tree; refreshItems(); save(); renderAll();
   $('#setMsg').innerHTML = '<span class="tag g">اتحفظ واتعاد الحساب</span>'; setTimeout(() => $('#setMsg').innerHTML = '', 3000);
 };
@@ -1007,6 +1133,15 @@ $('#bkImport').addEventListener('change', async e => {
 });
 $('#wipeAll').onclick = () => { if (confirm('مسح كل المبيعات والمخزون والمدخلات؟ (الإعدادات هتفضل)')) { S = {sales: {}, items: {}, stock: null, manual: {}, fabPlan: {}, set: S.set}; save(); renderAll(); } };
 
+function migrate() {
+  const st = S.set, D = defSettings();
+  if (!(st.capVer >= 1)) {
+    if (!st.cons || !st.cons.length) st.cons = D.cons;
+    st.caps = D.caps; st.factories = D.factories; st.capUnit = D.capUnit; st.capVer = 1;
+    for (const r of st.routes) if (r.factory == null) r.factory = r.id === 'ryd' ? 'ryd' : r.id === 'egy' ? 'egy' : '';
+  }
+  for (const [k, v] of Object.entries(DEFAULT_TREE.fabric)) if (!st.tree.fabric[k]) st.tree.fabric[k] = v;
+}
 /* ================= التنقل ================= */
 $('#nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; curTab = b.dataset.t; $$('#nav button').forEach(x => x.classList.toggle('on', x === b)); $$('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + curTab)); renderAll(); };
 function renderAll() {
@@ -1017,12 +1152,13 @@ function renderAll() {
   if (curTab === 'stock') { segBar('#stockSeg', 'stock', renderStock); renderStock(); }
   if (curTab === 'plan') { segBar('#planSeg', 'plan', renderPlan); renderPlan(); }
   if (curTab === 'fab') { segBar('#fabSeg', 'fab', renderFab); renderFab(); }
+  if (curTab === 'sch') { segBar('#schSeg', 'sch', renderSch); renderSch(); }
   if (curTab === 'set') renderSettings();
 }
 (async () => {
   await IDB.open();
   const d = await IDB.get('state');
-  if (d) { S = d; S.set = Object.assign(defSettings(), d.set || {}); S.manual ||= {}; S.fabPlan ||= {}; }
+  if (d) { S = d; S.set = Object.assign(defSettings(), d.set || {}); S.manual ||= {}; S.fabPlan ||= {}; migrate(); }
   if (!IDB.db) msg('#dashWarn', 'المتصفح مش سامح بالحفظ، الداتا هتضيع لما تقفل الصفحة. خد نسخة احتياطية.', 'err');
   refreshItems(); renderAll();
 })();
