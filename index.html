@@ -93,6 +93,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   <button data-t="sales">المبيعات</button>
   <button data-t="stock">المخزون والمدخلات</button>
   <button data-t="plan">التوقع والعجز</button>
+  <button data-t="sp">خطة المبيعات مقابل التوقع</button>
   <button data-t="fab">الخامات والمواعيد</button>
   <button data-t="cap">طاقات المصانع</button>
   <button data-t="sch">جدولة الإنتاج</button>
@@ -176,6 +177,27 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     </div>
     <div id="planInfo" class="muted"></div>
     <div id="planTable"></div>
+  </div>
+</section>
+
+<!-- ============ خطة المبيعات ============ -->
+<section class="tab" id="t-sp">
+  <div class="card"><h2>رفع خطة إدارة المبيعات</h2>
+    <p class="muted">ارفع الملف اللي إدارة المبيعات طالبة فيه كميات. لازم يبقى فيه عمود كود، وعمود كمية أو أكتر. حدد كل عمود كمية بيخص أنهي ربع أو أنهي سنة. الخطة الجديدة بتحل محل اللي قبلها.</p>
+    <div class="row"><input type="file" id="spFile" accept=".xlsx,.xls,.csv"></div>
+    <div id="spMap"></div><div id="spMsg"></div>
+  </div>
+  <div class="card"><h2>المقارنة</h2>
+    <div class="row"><div class="seg" id="spSeg"></div></div>
+    <div class="row">
+      <label class="f">عرض<select id="spGroup"><option value="fam">المنتج (عام) ← الريشيو</option><option value="item">الصنف</option><option value="fab">الخامة</option></select></label>
+      <label class="f">فلتر<select id="spFilter"><option value="all">الكل</option><option value="gap">فرق كبير بس</option><option value="planOnly">في خطتهم ومش في توقعنا</option><option value="fcOnly">في توقعنا ومش في خطتهم</option></select></label>
+      <label class="f">الفرق الكبير أكتر من (%)<input type="number" id="spThr" value="20"></label>
+      <label class="f">بحث<input id="spQ" placeholder="كود / اسم"></label>
+      <button class="s" id="spExport" style="margin-top:16px">تصدير إكسل</button>
+    </div>
+    <div id="spInfo"></div>
+    <div id="spTable"></div>
   </div>
 </section>
 
@@ -735,7 +757,7 @@ const GROUPS = {
 
 /* ================= الرسم ================= */
 let curTab = 'dash';
-const segState = {sales: 'jal', stock: 'jal', plan: 'jal', fab: 'jal', sch: 'jal', cap: 'jal'};
+const segState = {sales: 'jal', stock: 'jal', plan: 'jal', fab: 'jal', sch: 'jal', cap: 'jal', sp: 'jal'};
 function segBar(id, key, cb) {
   const el = $(id);
   el.innerHTML = SEGS.map(([k, l]) => `<button data-k="${k}" class="${segState[key] === k ? 'on' : ''}">${l} <span class="muted" style="color:inherit;opacity:.7">${itemsOfSeg(k).length}</span></button>`).join('');
@@ -939,6 +961,112 @@ function famKey(it) {
   const a = famAttrs(it); const parts = FAM_ATTRS.filter(([k]) => famUse(it.fabC, k) && a[k]).map(([k]) => a[k]);
   return (it.fab || it.fabC) + (parts.length ? ' — ' + parts.join(' ') : '');
 }
+
+
+/* ================= خطة المبيعات مقابل التوقع ================= */
+let spWB = null;
+$('#spFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { spWB = await readBook(f); spWB._name = f.name; } catch (err) { msg('#spMsg', 'الملف ما اتقراش: ' + esc(err.message), 'err'); return; }
+  msg('#spMsg', ''); renderSpMap(spWB.SheetNames[0]);
+});
+function spTargets() {
+  const cur = qIdx(today()); const y0 = Math.floor(cur / 4);
+  const qs = Array.from({length: 8}, (_, i) => cur + i).map(i => [String(i), qLabel(i)]);
+  const ys = [y0, y0 + 1, y0 + 2].map(y => ['Y' + y, 'سنة ' + y + ' كلها']);
+  return [['', '— مش مستخدم —'], ...qs, ...ys];
+}
+function guessTarget(h) {
+  const s = String(h || ''); const cur = qIdx(today()); const y0 = Math.floor(cur / 4);
+  let m = s.match(/(?:Q|ق|ربع)\s*([1-4]).*?(20\d\d)/i) || s.match(/(20\d\d).*?(?:Q|ق|ربع)\s*([1-4])/i);
+  if (m) { const q = /^20/.test(m[1]) ? +m[2] : +m[1]; const y = /^20/.test(m[1]) ? +m[1] : +m[2]; return String(y * 4 + q - 1); }
+  const ar = {'الاول': 1, 'الأول': 1, 'التاني': 2, 'الثاني': 2, 'التالت': 3, 'الثالث': 3, 'الرابع': 4};
+  for (const [w, q] of Object.entries(ar)) if (s.includes('الربع ' + w) || s.includes('ربع ' + w)) { const yy = (s.match(/20\d\d/) || [])[0]; return String((yy ? +yy : (q - 1 > cur % 4 ? y0 : y0 + 1)) * 4 + q - 1); }
+  m = s.match(/20\d\d/); if (m && +m[0] >= y0) return 'Y' + m[0];
+  return '';
+}
+function renderSpMap(sheet) {
+  const rows = sheetRows(spWB, sheet); const hr = findHeader(rows); const H = (rows[hr] || []).map(x => x == null ? '' : String(x).trim());
+  const code = guessCol(H, [/الكود\s*الموحد/, /^كود\s*الصنف$/, /كود/, /^الكود$/]); const name = guessCol(H, [/اسم\s*الصنف|الصنف|الوصف/]);
+  const numCols = H.map((h, i) => i).filter(i => i !== code && rows.slice(hr + 1, hr + 80).some(r => r && typeof r[i] === 'number'));
+  const T = spTargets();
+  $('#spMap').innerHTML = `<div class="row"><label class="f">الشيت<select id="spSheet">${spWB.SheetNames.map(s => `<option ${s === sheet ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+    <label class="f">كود الصنف *${colSelect('sp_code', H, code, 1)}</label><label class="f">اسم الصنف${colSelect('sp_name', H, name)}</label></div>
+    <h3>أعمدة الكميات: كل عمود يخص إيه؟</h3>
+    <div class="map">${numCols.map(i => `<label class="f">${esc(H[i] || 'عمود ' + (i + 1))}<select data-spc="${i}">${T.map(([v, l]) => `<option value="${v}" ${guessTarget(H[i]) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('') || '<span class="muted">مالقيتش أعمدة أرقام</span>'}</div>
+    <p class="muted">لو العمود كمية سنة كاملة، اختار "سنة … كلها" وهتتقارن بمجموع توقع الأربع أرباع.</p>
+    <button class="p" id="spGo">استيراد الخطة</button>`;
+  $('#spSheet').onchange = e => renderSpMap(e.target.value);
+  $('#spGo').onclick = () => {
+    const ci = +$('#sp_code').value, ni = +$('#sp_name').value; const cols = $$('[data-spc]').filter(x => x.value).map(x => [+x.dataset.spc, x.value]);
+    if (ci < 0 || !cols.length) return msg('#spMsg', 'اختار عمود الكود، وحدد ربع أو سنة لعمود كمية واحد على الأقل.', 'err');
+    const items = {}; let n = 0, newCodes = 0;
+    for (let r = hr + 1; r < rows.length; r++) {
+      const row = rows[r] || []; const c = cleanCode(row[ci]); if (!/^\d+$/.test(c)) continue;
+      const nm = ni >= 0 ? row[ni] : ''; const key = keyOf(c, nm, '');
+      if (!S.items[key]) { touchItem(key, c, nm, '', 'plan'); newCodes++; }
+      const it = items[key] || (items[key] = {});
+      for (const [i, t] of cols) { const q = num(row[i]); if (q) it[t] = r3((it[t] || 0) + q); }
+      n++;
+    }
+    S.salesPlan = {file: spWB._name, at: new Date().toISOString(), targets: [...new Set(cols.map(c => c[1]))], items};
+    refreshItems(); save(); $('#spMap').innerHTML = ''; $('#spFile').value = '';
+    msg('#spMsg', `اتسجلت الخطة: ${n} سطر، ${Object.keys(items).length} كود موحد${newCodes ? `، منهم ${newCodes} كود مالوش مبيعات ولا مخزون عندنا` : ''}.`, 'ok');
+    renderSp();
+  };
+}
+function targetQs(t) { if (t[0] === 'Y') { const y = +t.slice(1); return [y * 4, y * 4 + 1, y * 4 + 2, y * 4 + 3]; } return [+t]; }
+const targetLabel = t => t[0] === 'Y' ? 'سنة ' + t.slice(1) : qLabel(+t);
+let lastSp = null;
+function renderSp() {
+  const SPn = S.salesPlan;
+  if (!SPn) { $('#spInfo').innerHTML = '<div class="msg inf">لسه مفيش خطة مبيعات مرفوعة.</div>'; $('#spTable').innerHTML = ''; return; }
+  calcQT(); const thr = num($('#spThr').value) || 20; const g = $('#spGroup').value, flt = $('#spFilter').value, q = $('#spQ').value.trim();
+  const TG = SPn.targets.slice().sort((a, b) => targetQs(a)[0] - targetQs(b)[0]);
+  let list = itemsOfSeg(segState.sp); if (q) list = list.filter(it => [it.u, it.name].some(x => String(x || '').includes(q)));
+  const R = [];
+  for (const it of list) {
+    const pl = SPn.items[it.u] || {}; const fc = {}, pv = {}; let any = false;
+    for (const t of TG) { fc[t] = targetQs(t).reduce((a, qi) => a + forecast(it.u, qi, it.seg), 0); pv[t] = pl[t] || 0; if (fc[t] > 0.0001 || pv[t]) any = true; }
+    if (!any) continue;
+    R.push({it, fc, pv, stock: stockOf(it.u) + ((S.manual[it.u] || {}).up || 0) + ((S.manual[it.u] || {}).inc || 0)});
+  }
+  const keyF = g === 'item' ? (it => it.u) : g === 'fab' ? (it => it.fab || it.fabC || '(فاضي)') : famKey;
+  const G = {};
+  for (const r of R) { const k = keyF(r.it); const x = G[k] || (G[k] = {key: k, fc: {}, pv: {}, stock: 0, kids: [], it: r.it}); TG.forEach(t => { x.fc[t] = (x.fc[t] || 0) + r.fc[t]; x.pv[t] = (x.pv[t] || 0) + r.pv[t]; }); x.stock += r.stock; x.kids.push(r); }
+  const tag = (f, p) => {
+    if (!f && !p) return ''; if (!f) return '<span class="tag o">في خطتهم بس</span>'; if (!p) return '<span class="tag b">في توقعنا بس</span>';
+    const d = (p - f) / f * 100; return Math.abs(d) <= thr ? `<span class="tag g">${d > 0 ? '+' : ''}${Math.round(d)}%</span>` : `<span class="tag r">${d > 0 ? '+' : ''}${Math.round(d)}%</span>`;
+  };
+  const cls = x => { const sf = TG.reduce((a, t) => a + x.fc[t], 0), sp = TG.reduce((a, t) => a + x.pv[t], 0); if (!sf && sp) return 'planOnly'; if (sf && !sp) return 'fcOnly'; if (sf && Math.abs((sp - sf) / sf * 100) > thr) return 'gap'; return 'ok'; };
+  let rows = Object.values(G); if (flt !== 'all') rows = rows.filter(x => cls(x) === flt);
+  rows.sort((a, b) => Math.abs(TG.reduce((s, t) => s + b.pv[t] - b.fc[t], 0)) - Math.abs(TG.reduce((s, t) => s + a.pv[t] - a.fc[t], 0)));
+  lastSp = {TG, rows, g};
+  const tot = {fc: {}, pv: {}}; TG.forEach(t => { tot.fc[t] = rows.reduce((a, x) => a + x.fc[t], 0); tot.pv[t] = rows.reduce((a, x) => a + x.pv[t], 0); });
+  const totF = TG.reduce((a, t) => a + tot.fc[t], 0), totP = TG.reduce((a, t) => a + tot.pv[t], 0);
+  $('#spInfo').innerHTML = `<div class="msg inf">خطة <b>${esc(SPn.file)}</b> — الإجمالي: توقعنا <b>${fmt(totF)}</b>، خطتهم <b>${fmt(totP)}</b>${totF ? ` (${totP >= totF ? '+' : ''}${Math.round((totP - totF) / totF * 100)}%)` : ''}. "عجز لو اعتمدنا خطتهم" = خطتهم − (المخزون الرئيسي + تحت الإنتاج + جاري التجهيز).</div>`;
+  const head = [g === 'item' ? 'الكود الموحد' : g === 'fab' ? 'الخامة' : 'المنتج', ...TG.flatMap(t => [[`توقعنا ${targetLabel(t)}`, 'q'], [`خطتهم ${targetLabel(t)}`, 'sh'], 'الفرق']), 'المتاح', ['عجز لو اعتمدنا خطتهم', 'sh']];
+  const cells = x => TG.map(t => `<td class="n">${fmt(x.fc[t])}</td><td class="n">${fmt(x.pv[t])}</td><td>${tag(x.fc[t], x.pv[t])}</td>`).join('') + `<td class="n">${fmt(x.stock)}</td><td class="n short">${fmt(Math.max(0, TG.reduce((a, t) => a + x.pv[t], 0) - x.stock))}</td>`;
+  const out = [`<tr class="tot"><td>الإجمالي</td>${TG.map(t => `<td class="n">${fmt(tot.fc[t])}</td><td class="n">${fmt(tot.pv[t])}</td><td>${tag(tot.fc[t], tot.pv[t])}</td>`).join('')}<td></td><td></td></tr>`];
+  for (const x of rows.slice(0, LIMIT)) {
+    if (g === 'item') { out.push(`<tr><td class="code">${esc(x.key)} <span class="muted">${esc(x.it.name)}</span></td>${cells(x)}</tr>`); continue; }
+    const open = spOpen.has(x.key);
+    out.push(`<tr class="fam" data-sp="${esc(x.key)}"><td><span class="tog">${open ? '▾' : '▸'}</span> <b>${esc(x.key)}</b> <span class="muted">(${x.kids.length})</span></td>${cells(x)}</tr>`);
+    if (open) x.kids.slice().sort((a, b) => (a.it.model || '').localeCompare(b.it.model || '') || (a.it.ratio || '').localeCompare(b.it.ratio || '', 'en', {numeric: true}))
+      .forEach(r => out.push(`<tr class="sub"><td>↳ ${esc(r.it.model || r.it.name)} <b>${esc(r.it.ratio)}</b> ${esc(r.it.color)} <span class="muted code">${esc(r.it.u)}</span></td>${cells(r)}</tr>`));
+  }
+  $('#spTable').innerHTML = `<p class="muted">${rows.length} سطر. الترتيب بالأكبر فرقًا.</p>` + tableHTML(head, out);
+}
+const spOpen = new Set();
+$('#spTable').addEventListener('click', e => { const t = e.target.closest('tr.fam'); if (!t) return; const k = t.dataset.sp; spOpen.has(k) ? spOpen.delete(k) : spOpen.add(k); renderSp(); });
+['#spGroup', '#spFilter', '#spThr'].forEach(id => $(id).onchange = () => renderSp()); $('#spQ').oninput = () => renderSp();
+$('#spExport').onclick = () => {
+  if (!lastSp) return; const {TG, rows, g} = lastSp;
+  const line = (x, label) => [label, ...TG.flatMap(t => [r3(x.fc[t]), r3(x.pv[t]), r3(x.pv[t] - x.fc[t]), x.fc[t] ? r3((x.pv[t] - x.fc[t]) / x.fc[t] * 100) : '']), r3(x.stock), r3(Math.max(0, TG.reduce((a, t) => a + x.pv[t], 0) - x.stock))];
+  const aoa = [['البند', ...TG.flatMap(t => [`توقعنا ${targetLabel(t)}`, `خطتهم ${targetLabel(t)}`, 'الفرق', 'الفرق %']), 'المتاح', 'عجز لو اعتمدنا خطتهم']];
+  for (const x of rows) { aoa.push(line(x, x.key)); if (g !== 'item') x.kids.forEach(r => aoa.push(line(r, `   ↳ ${r.it.model || r.it.name} | ${r.it.ratio} | ${r.it.color} | ${r.it.u}`))); }
+  download(`خطة المبيعات مقابل التوقع - ${SEGN[segState.sp]}.xlsx`, aoa, 'المقارنة');
+};
 
 /* ================= الخامات ================= */
 function consFor(fabC, modelC) {
@@ -1275,7 +1403,7 @@ $('#bkImport').addEventListener('change', async e => {
   catch (err) { alert('الملف ده مش نسخة احتياطية سليمة.'); }
   e.target.value = '';
 });
-$('#wipeAll').onclick = () => { if (confirm('مسح كل المبيعات والمخزون والمدخلات؟ (الإعدادات هتفضل)')) { S = {sales: {}, items: {}, stock: null, manual: {}, fabPlan: {}, set: S.set}; save(); renderAll(); } };
+$('#wipeAll').onclick = () => { if (confirm('مسح كل المبيعات والمخزون والمدخلات؟ (الإعدادات هتفضل)')) { S = {sales: {}, items: {}, stock: null, manual: {}, fabPlan: {}, salesPlan: null, set: S.set}; save(); renderAll(); } };
 
 function migrate() {
   const st = S.set, D = defSettings();
@@ -1296,6 +1424,7 @@ function renderAll() {
   if (curTab === 'stock') { segBar('#stockSeg', 'stock', renderStock); renderStock(); }
   if (curTab === 'plan') { segBar('#planSeg', 'plan', renderPlan); renderPlan(); }
   if (curTab === 'fab') { segBar('#fabSeg', 'fab', renderFab); renderFab(); }
+  if (curTab === 'sp') { segBar('#spSeg', 'sp', renderSp); renderSp(); }
   if (curTab === 'cap') { segBar('#capSeg', 'cap', renderCap); renderCap(); }
   if (curTab === 'sch') { segBar('#schSeg', 'sch', renderSch); renderSch(); }
   if (curTab === 'set') renderSettings();
