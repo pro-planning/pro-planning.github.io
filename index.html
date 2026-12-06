@@ -94,6 +94,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   <button data-t="stock">المخزون والمدخلات</button>
   <button data-t="plan">التوقع والعجز</button>
   <button data-t="sp">خطة المبيعات مقابل التوقع</button>
+  <button data-t="rp">تقرير الإنتاج</button>
   <button data-t="fab">الخامات والمواعيد</button>
   <button data-t="cap">طاقات المصانع</button>
   <button data-t="sch">جدولة الإنتاج</button>
@@ -198,6 +199,19 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     </div>
     <div id="spInfo"></div>
     <div id="spTable"></div>
+  </div>
+</section>
+
+<!-- ============ تقرير الإنتاج ============ -->
+<section class="tab" id="t-rp">
+  <div class="card"><h2>تقرير المطلوب للإنتاج</h2>
+    <p class="muted">بنفس شكل تقريركم: الخامة، والصنف، ومبيعات آخر سنتين، والطلب، والمخزون (اللي يلبي الطلب والفائض)، والمطلوب للإنتاج إجمالي ومقسوم على الأرباع. التحميل بيطلع ملف واحد فيه النسختين (توقعنا وطلب المبيعات)، ولكل واحدة ملخص وتفصيل بالريشيو، وشيت مقارنة. الفترة نفسها اللي في تبويب "التوقع والعجز".</p>
+    <div class="row"><div class="seg" id="rpSeg"></div></div>
+    <div class="row">
+      <label class="f">عرض<select id="rpMode"><option value="fc">نسخة توقعنا</option><option value="sp" id="rpModeSp">نسخة طلب المبيعات</option><option value="cmp" id="rpModeCmp">المقارنة</option></select></label>
+      <button class="p" id="rpExport" style="margin-top:16px">تحميل التقرير (النسختين + المقارنة)</button>
+    </div>
+    <div id="rpTable"></div>
   </div>
 </section>
 
@@ -757,7 +771,7 @@ const GROUPS = {
 
 /* ================= الرسم ================= */
 let curTab = 'dash';
-const segState = {sales: 'jal', stock: 'jal', plan: 'jal', fab: 'jal', sch: 'jal', cap: 'jal', sp: 'jal'};
+const segState = {sales: 'jal', stock: 'jal', plan: 'jal', fab: 'jal', sch: 'jal', cap: 'jal', sp: 'jal', rp: 'jal'};
 function segBar(id, key, cb) {
   const el = $(id);
   el.innerHTML = SEGS.map(([k, l]) => `<button data-k="${k}" class="${segState[key] === k ? 'on' : ''}">${l} <span class="muted" style="color:inherit;opacity:.7">${itemsOfSeg(k).length}</span></button>`).join('');
@@ -941,25 +955,25 @@ $('#planExport').onclick = () => {
 
 
 /* ================= العرض العام (عائلة المنتج) ================= */
-const FAM_ATTRS = [['type', 'النوع'], ['sleeve', 'الكم'], ['emb', 'التطريز'], ['color', 'اللون']];
+const FAM_ATTRS = [['type', 'النوع'], ['brand', 'الماركة'], ['sleeve', 'الكم'], ['emb', 'التطريز'], ['color', 'اللون']];
 function famAttrs(it) {
   const m = it.model || '';
   const type = /عماني|عمانى/.test(m) ? 'عماني' : /مغربي|مغربى/.test(m) ? 'مغربي' : /كويتي|كويتى/.test(m) ? 'كويتي' : /اماراتي|اماراتى|إماراتي/.test(m) ? 'اماراتي' : /ثوب/.test(m) ? 'ثوب' : /مودرن/.test(m) ? 'مودرن' : '';
   const sleeve = /3\/4/.test(m) ? '3/4 كم' : /نص|نصف/.test(m) ? 'نص كم' : /كم/.test(m) ? 'كم طويل' : '';
   const emb = it.kind === 'raw' && !m ? '' : /مطرز|مطعم/.test(m) ? 'مطرز' : 'عادي';
-  return {type, sleeve, emb, color: it.color || ''};
+  return {type, brand: it.brand ? 'ماركة ' + it.brand : '', sleeve, emb, color: it.color || ''};
 }
 let FAMVAR = {};
 function calcFamVar() {
   const V = {};
-  for (const it of Object.values(S.items)) { if (!it.fabC) continue; const a = famAttrs(it); const v = V[it.fabC] || (V[it.fabC] = {type: new Set(), sleeve: new Set(), emb: new Set(), color: new Set()}); for (const [k] of FAM_ATTRS) v[k].add(a[k]); }
+  for (const it of Object.values(S.items)) { if (!it.fabC) continue; const a = famAttrs(it); const v = V[it.fabC] || (V[it.fabC] = {type: new Set(), brand: new Set(), sleeve: new Set(), emb: new Set(), color: new Set()}); for (const [k] of FAM_ATTRS) v[k].add(a[k]); }
   FAMVAR = {}; for (const [f, v] of Object.entries(V)) FAMVAR[f] = Object.fromEntries(FAM_ATTRS.map(([k]) => [k, v[k].size > 1]));
 }
-function famUse(fabC, k) { const r = ((S.set.famRules || {})[fabC] || {})[k]; if (r === '1') return true; if (r === '0') return false; return !!(FAMVAR[fabC] || {})[k]; }
+function famUse(fabC, k) { const r = ((S.set.famRules || {})[fabC] || {})[k]; if (r === '1') return true; if (r === '0') return false; if (k === 'brand') return false; return !!(FAMVAR[fabC] || {})[k]; }
+function famProduct(it) { if (!it.fabC) return it.name || it.u; const a = famAttrs(it); return FAM_ATTRS.filter(([k]) => famUse(it.fabC, k) && a[k]).map(([k]) => a[k]).join(' '); }
 function famKey(it) {
   if (!it.fabC) return it.name || it.u;
-  const a = famAttrs(it); const parts = FAM_ATTRS.filter(([k]) => famUse(it.fabC, k) && a[k]).map(([k]) => a[k]);
-  return (it.fab || it.fabC) + (parts.length ? ' — ' + parts.join(' ') : '');
+  const p = famProduct(it); return (it.fab || it.fabC) + (p ? ' — ' + p : '');
 }
 
 
@@ -1066,6 +1080,94 @@ $('#spExport').onclick = () => {
   const aoa = [['البند', ...TG.flatMap(t => [`توقعنا ${targetLabel(t)}`, `خطتهم ${targetLabel(t)}`, 'الفرق', 'الفرق %']), 'المتاح', 'عجز لو اعتمدنا خطتهم']];
   for (const x of rows) { aoa.push(line(x, x.key)); if (g !== 'item') x.kids.forEach(r => aoa.push(line(r, `   ↳ ${r.it.model || r.it.name} | ${r.it.ratio} | ${r.it.color} | ${r.it.u}`))); }
   download(`خطة المبيعات مقابل التوقع - ${SEGN[segState.sp]}.xlsx`, aoa, 'المقارنة');
+};
+
+
+/* ================= تقرير الإنتاج (نسختين) ================= */
+function demandFor(it, P, mode) {
+  const fc = P.qs.map(qi => forecast(it.u, qi, it.seg));
+  if (mode === 'fc') return fc;
+  const pl = (S.salesPlan && S.salesPlan.items[it.u]) || {};
+  const D = P.qs.map(qi => pl[String(qi)] || 0);
+  for (const [t, v] of Object.entries(pl)) {
+    if (t[0] !== 'Y' || !v) continue; const y = +t.slice(1); const all = [0, 1, 2, 3].map(q => y * 4 + q);
+    const shape = all.map(qi => forecast(it.u, qi, it.seg)); const ss = shape.reduce((a, b) => a + b, 0);
+    all.forEach((qi, k) => { const i = P.qs.indexOf(qi); if (i >= 0) D[i] += ss ? v * shape[k] / ss : v / 4; });
+  }
+  return D;
+}
+function reportRows(mode, seg) {
+  calcQT(); const P = planParams(); const ys = yearsDesc().slice(0, 2).sort((a, b) => a - b); const sf = (+S.set.safety || 0) / 100;
+  const out = [];
+  for (const it of itemsOfSeg(seg)) {
+    const base = planItem(it, P); const D = demandFor(it, P, mode); const dem = D.reduce((a, b) => a + b, 0);
+    const sales = ys.map(y => { const x = S.sales[y].items[it.u]; return x ? x.q.reduce((a, b) => a + b, 0) : 0; });
+    const avail = Math.max(0, base.avail); if (!dem && !avail && !sales.some(Boolean)) continue;
+    const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
+    SH[0] += base.preShort;
+    out.push({it, sales, dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D});
+  }
+  return {P, ys, rows: out};
+}
+function aggReport(rows) {
+  const G = {};
+  for (const r of rows) {
+    const k = famKey(r.it); const g = G[k] || (G[k] = {key: k, fab: r.it.fab || r.it.fabC || '', prod: famProduct(r.it), sales: r.sales.map(() => 0), dem: 0, avail: 0, cover: 0, excess: 0, req: 0, SH: r.SH.map(() => 0), kids: []});
+    r.sales.forEach((v, i) => g.sales[i] += v); g.dem += r.dem; g.avail += r.avail; g.cover += r.cover; g.excess += r.excess; g.req += r.req; r.SH.forEach((v, i) => g.SH[i] += v); g.kids.push(r);
+  }
+  return Object.values(G).sort((a, b) => a.fab.localeCompare(b.fab) || b.req - a.req);
+}
+const rpOpen = new Set(); let lastRp = null;
+function renderRp() {
+  const mode = $('#rpMode').value;
+  if ((mode === 'sp' || mode === 'cmp') && !S.salesPlan) { $('#rpTable').innerHTML = '<div class="msg inf">ارفع خطة المبيعات الأول من تبويب "خطة المبيعات مقابل التوقع".</div>'; return; }
+  if (mode === 'cmp') return renderRpCmp();
+  const {P, ys, rows} = reportRows(mode, segState.rp); const G = aggReport(rows); lastRp = {P, ys};
+  const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
+  const head = ['الخامة', 'الصنف', ...ys.map(y => [`مبيعات ${y}`, 'q']), [dl, 'q'], 'اجمالي مخزون الصنف', 'المخزون المتوفر يلبي الطلب', 'المخزون الفائض لا يلبي الطلب', ['اجمالي مطلوب للانتاج', 'sh'], ...P.qs.map(qi => [`مطلوب للانتاج ${qLabel(qi)}`, 'sh'])];
+  const cells = x => `${x.sales.map(v => `<td class="n">${fmt(v)}</td>`).join('')}<td class="n">${fmt(x.dem)}</td><td class="n">${fmt(x.avail)}</td><td class="n">${fmt(x.cover)}</td><td class="n">${fmt(x.excess)}</td><td class="n short">${fmt(x.req)}</td>${x.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}`;
+  const T = G.reduce((t, g) => { g.sales.forEach((v, i) => t.sales[i] += v); ['dem', 'avail', 'cover', 'excess', 'req'].forEach(k => t[k] += g[k]); g.SH.forEach((v, i) => t.SH[i] += v); return t; }, {sales: ys.map(() => 0), dem: 0, avail: 0, cover: 0, excess: 0, req: 0, SH: P.qs.map(() => 0)});
+  const out = [`<tr class="tot"><td colspan="2">الإجمالي</td>${cells(T)}</tr>`];
+  for (const g of G.slice(0, LIMIT)) {
+    const open = rpOpen.has(g.key);
+    out.push(`<tr class="fam" data-rp="${esc(g.key)}"><td><span class="tog">${open ? '▾' : '▸'}</span> ${esc(g.fab)}</td><td><b>${esc(g.prod)}</b></td>${cells(g)}</tr>`);
+    if (open) g.kids.slice().sort((a, b) => (a.it.model || '').localeCompare(b.it.model || '') || (a.it.ratio || '').localeCompare(b.it.ratio || '', 'en', {numeric: true})).forEach(r => out.push(`<tr class="sub"><td></td><td>↳ ${esc(r.it.model || r.it.name)} <b>${esc(r.it.ratio)}</b> ${esc(r.it.color)} <span class="muted code">${esc(r.it.u)}</span></td>${cells(r)}</tr>`));
+  }
+  $('#rpTable').innerHTML = `<p class="muted">${G.length} منتج. "المخزون" هنا = الرئيسي + تحت الإنتاج + جاري التجهيز${+S.set.pre ? ' − الاستهلاك لحد بداية الخطة' : ''}. "يلبي الطلب" = مخزون الريشيوهات المطلوبة لحد حجم طلبها، و"الفائض" = مخزون زيادة عن الطلب أو في ريشيوهات مش مطلوبة. لو المخزون مش هيكفي لحد بداية الخطة، العجز ده بيتضاف على أول ربع.</p>` + tableHTML(head, out);
+}
+function renderRpCmp() {
+  const a = reportRows('fc', segState.rp), b = reportRows('sp', segState.rp); const GA = aggReport(a.rows), GB = aggReport(b.rows);
+  const M = {}; GA.forEach(g => M[g.key] = {key: g.key, fab: g.fab, prod: g.prod, a: g}); GB.forEach(g => { (M[g.key] || (M[g.key] = {key: g.key, fab: g.fab, prod: g.prod})).b = g; });
+  const rows = Object.values(M).sort((x, y) => x.fab.localeCompare(y.fab));
+  const pct = (p, f) => f ? `${p >= f ? '+' : ''}${Math.round((p - f) / f * 100)}%` : (p ? 'جديد' : '-');
+  $('#rpTable').innerHTML = tableHTML(['الخامة', 'الصنف', ['الطلب — توقعنا', 'q'], ['الطلب — المبيعات', 'q'], 'الفرق', 'الفرق %', ['مطلوب للانتاج — توقعنا', 'sh'], ['مطلوب للانتاج — المبيعات', 'sh'], 'الفرق'],
+    rows.map(r => { const fa = r.a ? r.a.dem : 0, fb = r.b ? r.b.dem : 0, qa = r.a ? r.a.req : 0, qb = r.b ? r.b.req : 0; return `<tr><td>${esc(r.fab)}</td><td><b>${esc(r.prod)}</b></td><td class="n">${fmt(fa)}</td><td class="n">${fmt(fb)}</td><td class="n">${fmt(fb - fa)}</td><td>${pct(fb, fa)}</td><td class="n">${fmt(qa)}</td><td class="n">${fmt(qb)}</td><td class="n">${fmt(qb - qa)}</td></tr>`; }));
+}
+$('#rpTable').addEventListener('click', e => { const t = e.target.closest('tr.fam'); if (!t) return; const k = t.dataset.rp; rpOpen.has(k) ? rpOpen.delete(k) : rpOpen.add(k); renderRp(); });
+$('#rpMode').onchange = () => renderRp();
+function reportSheets(mode, seg) {
+  const {P, ys, rows} = reportRows(mode, seg); const G = aggReport(rows);
+  const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
+  const H = [...ys.map(y => `مبيعات ${y}`), dl, 'اجمالي مخزون الصنف', 'المخزون المتوفر يلبي الطلب المتوقع', 'المخزون الفائض لا يلبي الطلب', 'اجمالي مطلوب للانتاج', ...P.qs.map(qi => `مطلوب للانتاج ${qLabel(qi)}`)];
+  const vals = x => [...x.sales.map(r3), r3(x.dem), r3(x.avail), r3(x.cover), r3(x.excess), r3(x.req), ...x.SH.map(r3)];
+  const sum = [['الخامة', 'الصنف', ...H], ...G.map(g => [g.fab, g.prod, ...vals(g)])];
+  const det = [['الخامة', 'الصنف', 'الموديل', 'الريشيو', 'اللون', 'الكود الموحد', 'الوحدة', ...H]];
+  G.forEach(g => g.kids.forEach(r => det.push([g.fab, g.prod, r.it.model, r.it.ratio, r.it.color, r.it.u, r.it.unit, ...vals(r)])));
+  return {sum, det, G};
+}
+$('#rpExport').onclick = () => {
+  const seg = segState.rp; const wb = XLSX.utils.book_new();
+  const add = (name, aoa) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!views'] = [{RTL: true}]; ws['!cols'] = aoa[0].map((h, i) => ({wch: i < 2 ? 28 : 16})); XLSX.utils.book_append_sheet(wb, ws, name); };
+  const A = reportSheets('fc', seg); add('ملخص - توقعنا', A.sum); add('تفصيل - توقعنا', A.det);
+  if (S.salesPlan) {
+    const B = reportSheets('sp', seg); add('ملخص - طلب المبيعات', B.sum); add('تفصيل - طلب المبيعات', B.det);
+    const M = {}; A.G.forEach(g => M[g.key] = {fab: g.fab, prod: g.prod, a: g}); B.G.forEach(g => (M[g.key] || (M[g.key] = {fab: g.fab, prod: g.prod})).b = g);
+    const cmp = [['الخامة', 'الصنف', 'الطلب - توقعنا', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - توقعنا', 'مطلوب للانتاج - المبيعات', 'الفرق']];
+    Object.values(M).sort((x, y) => x.fab.localeCompare(y.fab)).forEach(r => { const fa = r.a ? r.a.dem : 0, fb = r.b ? r.b.dem : 0, qa = r.a ? r.a.req : 0, qb = r.b ? r.b.req : 0; cmp.push([r.fab, r.prod, r3(fa), r3(fb), r3(fb - fa), fa ? r3((fb - fa) / fa * 100) : '', r3(qa), r3(qb), r3(qb - qa)]); });
+    add('مقارنة', cmp);
+  }
+  wb.Workbook = {Views: [{RTL: true}]};
+  XLSX.writeFile(wb, `تقرير الإنتاج - ${SEGN[seg]} - ${qLabel(planParams().start)}.xlsx`);
 };
 
 /* ================= الخامات ================= */
@@ -1322,7 +1424,7 @@ $('#capExport').onclick = () => {
 function renderFamRules() {
   calcFamVar(); const R = S.set.famRules || (S.set.famRules = {});
   const fabs = Object.keys(FAMVAR).filter(f => /^\d\d$/.test(f)).sort();
-  const sel = (f, k) => { const v = (R[f] || {})[k] || ''; const auto = FAMVAR[f][k]; return `<select data-fr="${f}" data-k="${k}"><option value="" ${v === '' ? 'selected' : ''}>تلقائي (${auto ? 'يظهر' : 'لأ'})</option><option value="1" ${v === '1' ? 'selected' : ''}>يظهر</option><option value="0" ${v === '0' ? 'selected' : ''}>مايظهرش</option></select>`; };
+  const sel = (f, k) => { const v = (R[f] || {})[k] || ''; const auto = k === 'brand' ? false : FAMVAR[f][k]; return `<select data-fr="${f}" data-k="${k}"><option value="" ${v === '' ? 'selected' : ''}>تلقائي (${auto ? 'يظهر' : 'لأ'})</option><option value="1" ${v === '1' ? 'selected' : ''}>يظهر</option><option value="0" ${v === '0' ? 'selected' : ''}>مايظهرش</option></select>`; };
   const sample = f => { const it = Object.values(S.items).find(i => i.fabC === f); return it ? esc(famKey(it)) : ''; };
   $('#sFam').innerHTML = fabs.length ? tableHTML(['الخامة', ...FAM_ATTRS.map(a => a[1]), 'مثال'], fabs.map(f => `<tr><td>${f} ${esc(S.set.tree.fabric[f] || '')}</td>${FAM_ATTRS.map(([k]) => `<td>${sel(f, k)}</td>`).join('')}<td>${sample(f)}</td></tr>`)) : '<p class="muted">ارفع مبيعات الأول.</p>';
 }
@@ -1424,6 +1526,7 @@ function renderAll() {
   if (curTab === 'stock') { segBar('#stockSeg', 'stock', renderStock); renderStock(); }
   if (curTab === 'plan') { segBar('#planSeg', 'plan', renderPlan); renderPlan(); }
   if (curTab === 'fab') { segBar('#fabSeg', 'fab', renderFab); renderFab(); }
+  if (curTab === 'rp') { segBar('#rpSeg', 'rp', renderRp); $('#rpModeSp').disabled = !S.salesPlan; $('#rpModeCmp').disabled = !S.salesPlan; renderRp(); }
   if (curTab === 'sp') { segBar('#spSeg', 'sp', renderSp); renderSp(); }
   if (curTab === 'cap') { segBar('#capSeg', 'cap', renderCap); renderCap(); }
   if (curTab === 'sch') { segBar('#schSeg', 'sch', renderSch); renderSch(); }
