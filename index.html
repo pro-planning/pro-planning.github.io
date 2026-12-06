@@ -619,12 +619,19 @@ async function importSales(sheet) {
   const yrs = Object.keys(byYear);
   if (!yrs.length) return msg('#salesMsg', 'مالقيتش أي بيعة تتسجل. راجع اختيار الأعمدة.', 'err');
   const over = yrs.filter(y => S.sales[y]);
-  if (over.length && !confirm(`السنين دي مرفوعة قبل كده وهتتبدل: ${over.join('، ')}. أكمل؟`)) return;
+  let skipped = [];
+  if (over.length) {
+    const info = yrs.map(y => `${y}: ${byYear[y].rows.toLocaleString()} سطر في الملف ده${S.sales[y] ? ` (مرفوع قبل كده ${S.sales[y].rows.toLocaleString()} سطر)` : ' (جديدة)'}`).join('\n');
+    const replace = confirm(`الملف ده فيه:\n${info}\n\nالسنين ${over.join('، ')} مرفوعة قبل كده.\n\nOK = استبدلها بالملف ده\nCancel = سيبها زي ما هي وضيف السنين الجديدة بس`);
+    if (!replace) { skipped = over; for (const y of over) delete byYear[y]; }
+  }
+  if (!Object.keys(byYear).length) { msg('#salesMsg', 'مفيش سنين جديدة اتضافت (كل سنين الملف كانت مرفوعة واخترت تسيبها).', 'inf'); return; }
+  yrs.splice(0, yrs.length, ...Object.keys(byYear));
   for (const [key, code, name, unit] of pending) touchItem(key, code, name, unit, 'sales');
   const at = new Date().toISOString();
   for (const y of yrs) { for (const it of Object.values(byYear[y].items)) { it.q = it.q.map(r3); if (it.m) it.m = it.m.map(r3); if (it.h) for (const k in it.h) it.h[k] = r3(it.h[k]); for (const k in it.ch) it.ch[k] = it.ch[k].map(r3); } S.sales[y] = {file: salesName, at, ...byYear[y]}; }
   refreshItems(); save();
-  msg('#salesMsg', `اتسجل ${st.rows.toLocaleString()} سطر بيع في ${yrs.join('، ')}، لـ ${new Set(pending.map(p => p[0])).size.toLocaleString()} كود موحد.` +
+  msg('#salesMsg', `${skipped.length ? `سبت ${skipped.join('، ')} زي ما هي. ` : ''}اتسجل ${yrs.reduce((a, y) => a + byYear[y].rows, 0).toLocaleString()} سطر بيع في ${yrs.join('، ')}، لـ ${new Set(pending.map(p => p[0])).size.toLocaleString()} كود موحد.` +
     `<br>اتشال: ${st.skipWh} سطر مخزن مستبعد، ${st.excl} صنف مستبعد (زي ادلاست)، ${st.zero} كمية صفر، ${st.noDate} من غير تاريخ، ${st.noCode} من غير كود.`, 'ok');
   $('#salesMap').innerHTML = ''; $('#salesFile').value = ''; if (salesBW) { salesBW.close(); salesBW = null; }
   renderAll();
