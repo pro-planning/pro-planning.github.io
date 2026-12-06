@@ -182,7 +182,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <div id="stockMap"></div>
     <div id="stockMsg"></div>
   </div>
-  <div class="card"><h2>تحت الإنتاج وجاري التجهيز</h2>
+  <div class="card"><h2>ملف تحت الإنتاج وجاري التصنيع</h2>
+    <p class="muted">ارفع الملف بالشكل الموحد (سطر لكل بند: الحالة، والمصنع، والخامة، والكود أو التفصيل، والكمية، وتاريخ الوصول). كل رفع بيحل محل اللي قبله.
+    الصنف اللي بالكود بيتحسب عليه. التفصيل من غير كود بيتوزع على الأصناف المطابقة حسب توقعها. الخام في الطريق بيظهر في تبويب "الخامات والمواعيد"، وتاريخ وصوله بيدخل في المواعيد والجدولة.</p>
+    <div class="row"><input type="file" id="supFile" accept=".xlsx,.xls,.csv"></div><div id="supMsg"></div>
+    <div id="supInfo"></div>
+  </div>
+  <div class="card"><h2>تعديلات يدوية: تحت الإنتاج وجاري التجهيز</h2>
     <p class="muted">اكتب الكميات بإيدك، أو ارفع ملف فيه الكود الموحد وعمودين: تحت الإنتاج، وجاري التجهيز. اللي تحت الإنتاج وجاري التجهيز بيتحسبوا ضمن المتاح.</p>
     <div class="row">
       <input type="file" id="manFile" accept=".xlsx,.xls,.csv">
@@ -791,6 +797,87 @@ $('#manFile').addEventListener('change', async e => {
 });
 $('#manClear').onclick = () => { if (confirm('تصفير كل كميات تحت الإنتاج وجاري التجهيز؟')) { S.manual = {}; save(); renderAll(); } };
 
+
+/* ================= ملف تحت الإنتاج وجاري التصنيع (الشكل الموحد) ================= */
+const normAr = x => String(x || '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ـ/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const compactAr = x => normAr(x).replace(/[^\p{L}\p{N}]/gu, '');
+function fabCodeByName(name) {
+  const n = compactAr(name); if (!n) return ''; const F = S.set.tree.fabric;
+  for (const [c, v] of Object.entries(F)) if (compactAr(v) === n) return c;
+  return '';
+}
+$('#supFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  let wb; try { wb = await readBook(f); } catch (err) { msg('#supMsg', 'الملف ما اتقراش: ' + esc(err.message), 'err'); return; }
+  const sh = wb.SheetNames.find(n => /تحت|انتاج|إنتاج/.test(n)) || wb.SheetNames[0]; const rows = sheetRows(wb, sh);
+  let hr = -1; for (let r = 0; r < Math.min(rows.length, 20); r++) if ((rows[r] || []).some(c => typeof c === 'string' && c.trim() === 'الحالة')) { hr = r; break; }
+  if (hr < 0) { msg('#supMsg', 'مالقيتش عمود "الحالة". الملف لازم يبقى بالشكل الموحد (نفس عناوين الملف اللي بعتهولك).', 'err'); return; }
+  const H = rows[hr].map(x => String(x ?? '').trim()); const col = re => H.findIndex(h => re.test(h));
+  const C = {st: col(/^الحالة/), fac: col(/المصنع|جهة/), fab: col(/^الخامة/), code: col(/كود/), sl: col(/^الكم/), ra: col(/الريشيو/), wd: col(/العرض/), emb: col(/مطرز/), q: col(/الكمية/), dt: col(/تاريخ/), note: col(/ملاحظ/)};
+  if (C.q < 0 || C.fab < 0) { msg('#supMsg', 'لازم يبقى فيه عمود "الخامة" وعمود "الكمية".', 'err'); return; }
+  const out = [];
+  for (let r = hr + 1; r < rows.length; r++) {
+    const R = rows[r] || []; const v = i => i >= 0 ? R[i] : null; const qty = num(v(C.q)); if (!qty) continue;
+    const st = String(v(C.st) ?? '').trim(); const kind = /خام/.test(st) ? 'raw' : /تام/.test(st) ? 'done' : 'prod';
+    let sl = String(v(C.sl) ?? '').trim(); sl = /نص|S\/S/i.test(sl) ? 'نص كم' : /طويل|L\/S/i.test(sl) ? 'كم طويل' : '';
+    let wd = String(v(C.wd) ?? '').trim(); wd = !wd ? '' : /عادي|عادى|NOR/i.test(wd) ? 'NOR' : (wd.match(/\d+/) || [''])[0];
+    let emb = String(v(C.emb) ?? '').trim(); emb = /مطرز/.test(emb) ? 'مطرز' : /عادي|عادى/.test(emb) ? 'عادي' : '';
+    const d = parseDate(v(C.dt)); const code = cleanCode(v(C.code));
+    out.push({kind, st, fac: String(v(C.fac) ?? '').trim(), fab: String(v(C.fab) ?? '').trim(), code: /^\d{8,}$/.test(code) ? code : '', sl, ra: String(v(C.ra) ?? '').trim().toUpperCase(), wd, emb, qty, date: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '', note: String(v(C.note) ?? '').trim()});
+  }
+  S.supply = {file: f.name, at: new Date().toISOString(), rows: out}; SUPSIG = '';
+  for (const r of out) if (r.code) { const k = keyOf(r.code, '', ''); if (!S.items[k]) touchItem(k, r.code, '', '', 'supply'); }
+  refreshItems(); save(); e.target.value = ''; renderAll();
+});
+let SUPSIG = '', SUP = {}, FABIN = {}, SUPUN = [], SUPROWS = [];
+function calcSupply() {
+  const sig = S.supply ? S.supply.at + '|' + HSIG + '|' + Object.keys(S.items).length + '|' + (S.set.season || '') : '';
+  if (sig === SUPSIG) return; SUPSIG = sig; SUP = {}; FABIN = {}; SUPUN = []; SUPROWS = [];
+  if (!S.supply) return;
+  const cur = qIdx(today()); const qs = [1, 2, 3, 4].map(i => cur + i);
+  const all = Object.values(S.items); const W = it => qs.reduce((a, qi) => a + forecast(it.u, qi, it.seg), 0);
+  const add = (k, kind, q) => { const x = SUP[k] || (SUP[k] = {up: 0, inc: 0}); if (kind === 'done') x.inc += q; else x.up += q; };
+  for (const r of S.supply.rows) {
+    const res = {r, how: '', n: 0};
+    if (r.code) { add(keyOf(r.code, '', ''), r.kind, r.qty); res.how = 'بالكود'; res.n = 1; SUPROWS.push(res); continue; }
+    const detailed = r.sl || r.ra || r.wd || r.emb;
+    const fabC = fabCodeByName(r.fab);
+    if (r.kind === 'raw' && !detailed) {
+      if (!fabC) { res.how = 'خامة مش معروفة في الشجرة'; SUPUN.push(res); SUPROWS.push(res); continue; }
+      const x = FABIN[fabC] || (FABIN[fabC] = {qty: 0, rows: []}); x.qty += r.qty; x.rows.push(r); res.how = 'خام للخامة ' + fabC; res.n = 1; SUPROWS.push(res); continue;
+    }
+    const toks = normAr(r.fab).split(' ').filter(t => t.length > 1);
+    let cand = all.filter(it => { if (fabC) return it.fabC === fabC; const hay = normAr([it.fab, it.model, it.brand, it.name].join(' ')); return toks.length && toks.every(t => hay.includes(t)); });
+    cand = cand.filter(it => {
+      const a = famAttrs(it);
+      if (r.sl && a.sleeve !== r.sl) return false; if (r.emb && a.emb !== r.emb) return false;
+      if (r.ra && String(it.ratio || '').toUpperCase() !== r.ra) return false;
+      if (r.wd === 'NOR' && /عرض\s*\(?\d|مخصر|slim/i.test(it.model || '')) return false;
+      if (r.wd && r.wd !== 'NOR' && !new RegExp('(^|\\D)' + r.wd + '(\\D|$)').test(it.model || '')) return false;
+      return it.seg !== 'mix';
+    });
+    if (!cand.length) { res.how = 'مالقيتش صنف مطابق'; SUPUN.push(res); SUPROWS.push(res); continue; }
+    const w = cand.map(W); const sw = w.reduce((a, b) => a + b, 0);
+    cand.forEach((it, i) => add(it.u, r.kind, r.qty * (sw ? w[i] / sw : 1 / cand.length)));
+    res.how = `اتوزع على ${cand.length} صنف${sw ? ' حسب التوقع' : ' بالتساوي'}`; res.n = cand.length; SUPROWS.push(res);
+  }
+}
+const supOf = k => { calcSupply(); return SUP[k] || {up: 0, inc: 0}; };
+function availParts(k) { const m = S.manual[k] || {up: 0, inc: 0}; const s2 = supOf(k); return {up: (m.up || 0) + s2.up, inc: (m.inc || 0) + s2.inc}; }
+function fabArr(fabC) {
+  const fp = S.fabPlan[fabC] || {}; if (fp.arrival) return {date: fp.arrival, src: 'manual'};
+  calcSupply(); const x = FABIN[fabC]; if (!x) return {date: '', src: ''};
+  const T = iso(today()); const ds = x.rows.map(r => r.date).filter(d => d && d >= T).sort();
+  return ds.length ? {date: ds[0], src: 'file'} : {date: '', src: ''};
+}
+function renderSupInfo() {
+  const el = $('#supInfo'); if (!el) return; calcSupply();
+  if (!S.supply) { el.innerHTML = '<p class="muted">لسه ما اترفعش.</p>'; return; }
+  const by = k => S.supply.rows.filter(r => r.kind === k).reduce((a, r) => a + r.qty, 0);
+  el.innerHTML = `<div class="msg ${SUPUN.length ? 'inf' : 'ok'}">ملف <b>${esc(S.supply.file)}</b>: ${S.supply.rows.length} سطر — خام في الطريق ${fmt(by('raw'))} درزن، تحت الإنتاج ${fmt(by('prod'))}، منتج تام في المصنع ${fmt(by('done'))}.${SUPUN.length ? ` <b>${SUPUN.length} سطر ما اتربطش</b> (تحت).` : ' كل السطور اتربطت.'}</div>` +
+    tableHTML(['الحالة', 'المصنع', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : esc(how)}</td></tr>`));
+}
+
 /* ================= التوقع ================= */
 const qShort = i => `Q${(i % 4) + 1} ${Math.floor(i / 4)}`;
 const qLabel = i => { const sp = hSpan(qStart(i), qEnd(i)); return qShort(i) + (sp ? ` (${sp})` : ''); };
@@ -851,7 +938,7 @@ function planParams() {
 function planItem(it, P) {
   const seg = it.seg; const qs = P.qs;
   const F = qs.map(qi => forecast(it.u, qi, seg));
-  const stock = stockOf(it.u); const m = S.manual[it.u] || {up: 0, inc: 0};
+  const stock = stockOf(it.u); const m = availParts(it.u);
   let pre = 0;
   if (+S.set.pre) {
     const ref = S.stock ? parseISO(S.stock.date) || today() : today();
@@ -875,7 +962,7 @@ function planItem(it, P) {
     ready = addDays(qStart(qs[first]), -(+S.set.buffer || 0));
     orderBy = addDays(ready, -rd.tot); late = orderBy < today();
     eta = addDays(today(), rd.tot);
-    const arr = parseISO((S.fabPlan[it.fabC] || {}).arrival);
+    const arr = parseISO(fabArr(it.fabC).date);
     if (arr) { const whArr = addDays(arr, rd.post); catches = whArr <= ready; eta = whArr; }
   }
   return {it, F, stock, up: m.up, inc: m.inc, pre, preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
@@ -902,7 +989,7 @@ function renderDash() {
   const ys = yearsDesc().sort((a, b) => a - b);
   const segCount = SEGS.filter(s => s[0] !== 'all').map(([k, l]) => `${l}: ${itemsOfSeg(k).length}`).join(' · ');
   const mainTot = S.stock ? S.stock.main.reduce((a, n) => a + (S.stock.whs[n] || 0), 0) : 0;
-  const upTot = Object.values(S.manual).reduce((a, m) => a + m.up + m.inc, 0);
+  const upTot = Object.keys(S.items).reduce((a, k) => { const m = availParts(k); return a + m.up + m.inc; }, 0);
   $('#dashKpis').innerHTML = [
     [ys.length ? ys.join('، ') : '—', 'سنين المبيعات المرفوعة'],
     [Object.keys(S.items).length.toLocaleString(), 'كود موحد'],
@@ -979,13 +1066,14 @@ function renderStock() {
     $('#stDate').onchange = e => { S.stock.date = e.target.value; save(); renderAll(); };
     $('#stMain').onchange = () => { S.stock.main = $$('#stMain input:checked').map(x => x.value); save(); renderAll(); };
   }
+  renderSupInfo();
   const q = $('#stockQ').value.trim(); const only = $('#stockOnlyVal').checked;
   let list = itemsOfSeg(segState.stock);
   if (q) list = list.filter(it => [it.u, it.name, it.fab, it.model].some(x => String(x || '').includes(q)));
-  if (only) list = list.filter(it => stockAll(it.u) || (S.manual[it.u] && (S.manual[it.u].up || S.manual[it.u].inc)));
+  if (only) list = list.filter(it => stockAll(it.u) || (S.manual[it.u] && (S.manual[it.u].up || S.manual[it.u].inc)) || supOf(it.u).up || supOf(it.u).inc);
   list.sort((a, b) => a.u.localeCompare(b.u));
-  const rows = list.slice(0, LIMIT).map(it => { const m = S.manual[it.u] || {up: '', inc: ''}; return `<tr><td class="code">${esc(it.u)}</td><td>${esc(it.name)}</td><td>${esc(it.fab)}</td><td>${esc(it.model)}</td><td>${esc(it.ratio)}</td><td>${esc(it.color)}</td><td>${esc(it.unit)}</td><td class="n">${fmt(stockOf(it.u))}</td><td class="n">${fmt(stockAll(it.u))}</td><td><input type="number" step="any" data-k="${esc(it.u)}" data-f="up" value="${m.up || ''}"></td><td><input type="number" step="any" data-k="${esc(it.u)}" data-f="inc" value="${m.inc || ''}"></td></tr>`; });
-  $('#stockTable').innerHTML = `<p class="muted">${list.length.toLocaleString()} صنف${list.length > LIMIT ? ` (معروض أول ${LIMIT} — استخدم البحث)` : ''}</p>` + tableHTML(['الكود الموحد', 'اسم الصنف', 'الخامة', 'الموديل', 'الريشيو', 'اللون', 'الوحدة', 'المستودعات الرئيسية', 'كل المستودعات', 'تحت الإنتاج', 'جاري التجهيز'], rows);
+  const rows = list.slice(0, LIMIT).map(it => { const m = S.manual[it.u] || {up: '', inc: ''}; return `<tr><td class="code">${esc(it.u)}</td><td>${esc(it.name)}</td><td>${esc(it.fab)}</td><td>${esc(it.model)}</td><td>${esc(it.ratio)}</td><td>${esc(it.color)}</td><td>${esc(it.unit)}</td><td class="n">${fmt(stockOf(it.u))}</td><td class="n">${fmt(stockAll(it.u))}</td><td class="n">${fmt(supOf(it.u).up + supOf(it.u).inc)}</td><td><input type="number" step="any" data-k="${esc(it.u)}" data-f="up" value="${m.up || ''}"></td><td><input type="number" step="any" data-k="${esc(it.u)}" data-f="inc" value="${m.inc || ''}"></td></tr>`; });
+  $('#stockTable').innerHTML = `<p class="muted">${list.length.toLocaleString()} صنف${list.length > LIMIT ? ` (معروض أول ${LIMIT} — استخدم البحث)` : ''}</p>` + tableHTML(['الكود الموحد', 'اسم الصنف', 'الخامة', 'الموديل', 'الريشيو', 'اللون', 'الوحدة', 'المستودعات الرئيسية', 'كل المستودعات', 'من ملف التصنيع', 'تحت الإنتاج (يدوي)', 'جاري التجهيز (يدوي)'], rows);
 }
 $('#stockTable').addEventListener('change', e => {
   const t = e.target; if (!t.dataset.k) return;
@@ -1197,7 +1285,7 @@ function renderSp() {
     const pl = SPn.items[it.u] || {}; const fc = {}, pv = {}; let any = false;
     for (const t of TG) { fc[t] = fcTarget(it, t); pv[t] = pl[t] || 0; if (fc[t] > 0.0001 || pv[t]) any = true; }
     if (!any) continue;
-    R.push({it, fc, pv, stock: stockOf(it.u) + ((S.manual[it.u] || {}).up || 0) + ((S.manual[it.u] || {}).inc || 0)});
+    R.push({it, fc, pv, stock: stockOf(it.u) + availParts(it.u).up + availParts(it.u).inc});
   }
   const keyF = g === 'item' ? (it => it.u) : g === 'fab' ? (it => it.fab || it.fabC || '(فاضي)') : famKey;
   const G = {};
@@ -1345,31 +1433,31 @@ function renderFab() {
     if (r.totShort > 0) { const c = consFor(it.fabC, it.modelC); if (c) g.yards += r.totShort * c * unitFactor(it.unit); else g.noCons++; }
     if (it.unit) g.units[it.unit] = 1;
   }
-  const rows = Object.values(G).filter(g => g.tot > 0.0001 || g.preShort > 0.0001 || S.fabPlan[g.fabC]).sort((a, b) => (a.first < 0 ? 99 : a.first) - (b.first < 0 ? 99 : b.first) || b.tot - a.tot);
+  calcSupply(); const rows = Object.values(G).filter(g => g.tot > 0.0001 || g.preShort > 0.0001 || S.fabPlan[g.fabC] || FABIN[g.fabC]).sort((a, b) => (a.first < 0 ? 99 : a.first) - (b.first < 0 ? 99 : b.first) || b.tot - a.tot);
   const T = today();
   const out = rows.map(g => {
-    const r = routeOf(g.fabC), rd = routeDays(r); const fp = S.fabPlan[g.fabC] || {};
+    const r = routeOf(g.fabC), rd = routeDays(r); const fp = S.fabPlan[g.fabC] || {}; const fa = fabArr(g.fabC); calcSupply(); const fin = (FABIN[g.fabC] || {}).qty || 0;
     const ready = g.first >= 0 ? addDays(qStart(P.qs[g.first]), -(+S.set.buffer || 0)) : null;
     const orderBy = ready ? addDays(ready, -rd.tot) : null; const fabBy = ready ? addDays(ready, -rd.post) : null;
-    const arr = parseISO(fp.arrival); const whArr = arr ? addDays(arr, rd.post) : null;
+    const arr = parseISO(fa.date); const whArr = arr ? addDays(arr, rd.post) : null;
     const covers = whArr ? P.qs.filter(qi => addDays(qStart(qi), -(+S.set.buffer || 0)) >= whArr) : null;
     let st;
     if (g.first < 0) st = '<span class="tag g">مغطّى</span>';
     else if (whArr) st = whArr <= ready ? `<span class="tag g">يلحق ${qLabel(P.qs[g.first])}</span>` : `<span class="tag r">مش هيلحق ${qLabel(P.qs[g.first])}${covers.length ? ' — يلحق من ' + qLabel(covers[0]) : ''}</span>`;
     else if (orderBy < T) st = `<span class="tag r">متأخر — لو اتطلب النهارده يوصل المستودع ${dmy(addDays(T, rd.tot))}</span>`;
     else { const d = Math.round((orderBy - T) / DAY); st = `<span class="tag ${d <= 30 ? 'o' : 'b'}">اطلب خلال ${d} يوم</span>`; }
-    return {g, r, rd, fp, ready, orderBy, fabBy, whArr, covers, st};
+    return {g, r, rd, fp, fa, fin, ready, orderBy, fabBy, whArr, covers, st};
   });
   lastFab = {P, out};
   $('#fabInfo').innerHTML = `الخطة من ${qLabel(P.start)} لـ ${qLabel(P.qs[P.qs.length - 1])}. الياردات = العجز × الاستهلاك (الأصناف بالقطعة بتتقسم على 12).`;
-  const head = ['الخامة', 'أصناف', 'الوحدات', ...P.qs.map(qi => [`عجز ${qLabel(qi)}`, 'sh']), ['إجمالي العجز', 'sh'], 'ياردات مطلوبة', 'المسار', 'آخر ميعاد طلب', 'الخام لازم يوصل المصنع قبل', 'تاريخ وصول الخام (لو معروف)', 'يوصل المستودع', 'الحالة'];
+  const head = ['الخامة', 'أصناف', 'الوحدات', ...P.qs.map(qi => [`عجز ${qLabel(qi)}`, 'sh']), ['إجمالي العجز', 'sh'], 'خام جاي (درزن)', ['لسه محتاج خام (درزن)', 'sh'], 'ياردات مطلوبة', 'المسار', 'آخر ميعاد طلب', 'الخام لازم يوصل المصنع قبل', 'تاريخ وصول الخام (لو معروف)', 'يوصل المستودع', 'الحالة'];
   const routeOpts = id => S.set.routes.map(r => `<option value="${r.id}" ${r.id === id ? 'selected' : ''}>${esc(r.name)} (${routeDays(r).tot} يوم)</option>`).join('');
-  $('#fabTable').innerHTML = out.length ? tableHTML(head, out.map(({g, r, fp, orderBy, fabBy, whArr, st}) => `<tr><td><b>${esc(g.fabC)}</b> ${esc(g.fab)}</td><td class="n">${g.n}</td><td>${Object.keys(g.units).join('، ')}</td>
-    ${g.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}<td class="n short">${fmt(g.tot)}</td>
+  $('#fabTable').innerHTML = out.length ? tableHTML(head, out.map(({g, r, fp, fa, fin, orderBy, fabBy, whArr, st}) => `<tr><td><b>${esc(g.fabC)}</b> ${esc(g.fab)}</td><td class="n">${g.n}</td><td>${Object.keys(g.units).join('، ')}</td>
+    ${g.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}<td class="n short">${fmt(g.tot)}</td><td class="n">${fmt(fin)}</td><td class="n short">${fmt(Math.max(0, g.tot + g.preShort - fin))}</td>
     <td class="n">${fmt(g.yards)}${g.noCons ? ` <span class="tag o">${g.noCons} صنف من غير استهلاك</span>` : ''}</td>
     <td><select data-fab="${esc(g.fabC)}" data-f="route">${routeOpts(r.id)}</select></td>
     <td>${orderBy ? dmy(orderBy) : '-'}</td><td>${fabBy ? dmy(fabBy) : '-'}</td>
-    <td><input type="date" data-fab="${esc(g.fabC)}" data-f="arrival" value="${fp.arrival || ''}"></td><td>${whArr ? dmy(whArr) : '-'}</td><td>${st}</td></tr>`)) : '<p class="muted">مفيش خامات عليها عجز في الفترة دي.</p>';
+    <td><input type="date" data-fab="${esc(g.fabC)}" data-f="arrival" value="${fa.date || ''}">${fa.src === 'file' ? ' <span class="tag b">من ملف التصنيع</span>' : ''}</td><td>${whArr ? dmy(whArr) : '-'}</td><td>${st}</td></tr>`)) : '<p class="muted">مفيش خامات عليها عجز في الفترة دي.</p>';
 }
 $('#fabTable').addEventListener('change', e => {
   const t = e.target; if (!t.dataset.fab) return;
@@ -1437,7 +1525,7 @@ function renderSch() {
     if (row && row.allow && row.allow !== 'both' && row.allow !== fid) { fid = row.allow; moved = 'اتحول لـ ' + (facById(fid) || {}).name; }
     const rate = rateDz(row, fid);
     if (!rate) { skipped.noCap.push(it.u + ' (' + (it.fab || it.fabC) + ' ' + emb + ')'); continue; }
-    const fp = S.fabPlan[it.fabC] || {}; const arr = parseISO(fp.arrival);
+    const arr = parseISO(fabArr(it.fabC).date);
     const early = arr ? (arr > T ? arr : T) : addDays(T, routeDays(route).pre);
     const after = afterProdDays(route);
     r.SH.forEach((q, i) => {
@@ -1660,7 +1748,7 @@ $('#bkImport').addEventListener('change', async e => {
   catch (err) { alert('الملف ده مش نسخة احتياطية سليمة.'); }
   e.target.value = '';
 });
-$('#wipeAll').onclick = () => { if (confirm('مسح كل المبيعات والمخزون والمدخلات؟ (الإعدادات هتفضل)')) { S = {sales: {}, items: {}, stock: null, manual: {}, fabPlan: {}, salesPlan: null, set: S.set}; save(); renderAll(); } };
+$('#wipeAll').onclick = () => { if (confirm('مسح كل المبيعات والمخزون والمدخلات؟ (الإعدادات هتفضل)')) { S = {sales: {}, items: {}, stock: null, manual: {}, fabPlan: {}, salesPlan: null, supply: null, set: S.set}; SUPSIG = ''; save(); renderAll(); } };
 
 function migrate() {
   const st = S.set, D = defSettings();
