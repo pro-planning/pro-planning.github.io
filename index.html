@@ -325,6 +325,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       <label class="f">أوزان السنين (الأحدث الأول، بالنسبة %)<input id="sWeights" style="width:160px" placeholder="50,30,20"></label>
       <label class="f">رصيد أمان (% من توقع الربع)<input type="number" id="sSafety"></label>
       <label class="f">البضاعة توصل قبل بداية الربع بـ (يوم)<input type="number" id="sBuffer"></label>
+      <label class="f">الخامات البديلة (لمعة 06 ↔ ميتلك 09)<select id="sAlt"><option value="1">فائض البديل يغطي العجز</option><option value="0">كل خامة لوحدها</option></select></label>
       <label class="f">خصم استهلاك الفترة لحد بداية الخطة<select id="sPre"><option value="1">أيوه</option><option value="0">لأ</option></select></label>
     </div>
     <h3>نسبة نمو لكل قسم (%)</h3>
@@ -935,21 +936,34 @@ function planParams() {
   const start = startSel ? +startSel : qIdx(today()) + 1;
   return {start, N, qs: Array.from({length: N}, (_, i) => start + i)};
 }
+function preCons(it, P) {
+  let pre = 0; if (!+S.set.pre) return 0;
+  const ref = S.stock ? parseISO(S.stock.date) || today() : today();
+  for (let qi = qIdx(ref); qi < P.start; qi++) {
+    const f = forecast(it.u, qi, it.seg); if (!f) continue;
+    let frac = 1; if (qi === qIdx(ref)) { const s1 = qStart(qi), e = qStart(qi + 1); frac = Math.max(0, (e - ref) / (e - s1)); }
+    pre += f * frac;
+  }
+  return pre;
+}
+function twinKeys(key) {
+  if (!/^1\d{10}/.test(key)) return []; const f = key.slice(1, 3); const out = [];
+  for (const g of (S.set.tree.alternates || [])) if (g.includes(f)) for (const o of g) if (o !== f) { const k = key[0] + o + key.slice(3); if (S.items[k]) out.push(k); }
+  return out;
+}
 function planItem(it, P) {
   const seg = it.seg; const qs = P.qs;
   const F = qs.map(qi => forecast(it.u, qi, seg));
   const stock = stockOf(it.u); const m = availParts(it.u);
-  let pre = 0;
-  if (+S.set.pre) {
-    const ref = S.stock ? parseISO(S.stock.date) || today() : today();
-    for (let qi = qIdx(ref); qi < P.start; qi++) {
-      const f = forecast(it.u, qi, seg); if (!f) continue;
-      let frac = 1;
-      if (qi === qIdx(ref)) { const s = qStart(qi), e = qStart(qi + 1); frac = Math.max(0, (e - ref) / (e - s)); }
-      pre += f * frac;
-    }
+  const pre = preCons(it, P);
+  // بديل الخامة (زي لمعة 06 ↔ ميتلك 09): الفائض عند الصنف التوأم بيغطي العجز هنا
+  let altIn = 0;
+  if (S.set.useAlt !== false) for (const tk of twinKeys(it.u)) {
+    const tw = S.items[tk]; const tp = availParts(tk);
+    const twAvail = stockOf(tk) + tp.up + tp.inc - preCons(tw, P); const twDem = qs.reduce((a, qi) => a + forecast(tk, qi, tw.seg), 0);
+    altIn += Math.max(0, twAvail - twDem);
   }
-  const avail0 = stock + m.up + m.inc - pre;
+  const avail0 = stock + m.up + m.inc - pre + altIn;
   const preShort = Math.max(0, -avail0);
   let avail = Math.max(0, avail0);
   const sf = (+S.set.safety || 0) / 100;
@@ -965,7 +979,7 @@ function planItem(it, P) {
     const arr = parseISO(fabArr(it.fabC).date);
     if (arr) { const whArr = addDays(arr, rd.post); catches = whArr <= ready; eta = whArr; }
   }
-  return {it, F, stock, up: m.up, inc: m.inc, pre, preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
+  return {it, F, stock, up: m.up, inc: m.inc, altIn, pre, preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
 }
 function itemsOfSeg(seg) { return Object.values(S.items).filter(it => seg === 'all' || it.seg === seg); }
 const GROUPS = {
@@ -1105,14 +1119,14 @@ function computePlan() {
   return {P, R};
 }
 function groupPlan(R, P, g) {
-  if (g === 'item') return R.map(r => ({key: r.it.u, it: r.it, n: 1, F: r.F, SH: r.SH, stock: r.stock, up: r.up, inc: r.inc, pre: r.pre, preShort: r.preShort, totShort: r.totShort, first: r.first, orderBy: r.orderBy, late: r.late, eta: r.eta, catches: r.catches, route: r.route}));
+  if (g === 'item') return R.map(r => ({key: r.it.u, it: r.it, n: 1, F: r.F, SH: r.SH, stock: r.stock, up: r.up, inc: r.inc, altIn: r.altIn, pre: r.pre, preShort: r.preShort, totShort: r.totShort, first: r.first, orderBy: r.orderBy, late: r.late, eta: r.eta, catches: r.catches, route: r.route}));
   const G = {};
   for (const r of R) {
     const k = GROUPS[g](r.it);
-    const x = G[k] || (G[k] = {key: k, n: 0, F: P.qs.map(() => 0), SH: P.qs.map(() => 0), stock: 0, up: 0, inc: 0, pre: 0, preShort: 0, totShort: 0, first: -1, orderBy: null, late: false, units: {}, kids: []});
+    const x = G[k] || (G[k] = {key: k, n: 0, F: P.qs.map(() => 0), SH: P.qs.map(() => 0), stock: 0, up: 0, inc: 0, altIn: 0, pre: 0, preShort: 0, totShort: 0, first: -1, orderBy: null, late: false, units: {}, kids: []});
     x.kids.push(r);
     x.n++; r.F.forEach((v, i) => x.F[i] += v); r.SH.forEach((v, i) => x.SH[i] += v);
-    x.stock += r.stock; x.up += r.up; x.inc += r.inc; x.pre += r.pre; x.preShort += r.preShort; x.totShort += r.totShort;
+    x.stock += r.stock; x.up += r.up; x.inc += r.inc; x.altIn += r.altIn; x.pre += r.pre; x.preShort += r.preShort; x.totShort += r.totShort;
     if (r.first >= 0 && (x.first < 0 || r.first < x.first)) x.first = r.first;
     if (r.orderBy && (!x.orderBy || r.orderBy < x.orderBy)) { x.orderBy = r.orderBy; x.late = r.late; }
     if (r.it.unit) x.units[r.it.unit] = 1;
@@ -1128,12 +1142,12 @@ function renderPlan() {
   rows.sort((a, b) => (a.first < 0 ? 99 : a.first) - (b.first < 0 ? 99 : b.first) || b.totShort - a.totShort);
   lastPlan = {P, rows, g};
   const ys = yearsDesc(); const W = S.set.weights;
-  $('#planInfo').innerHTML = (useHijri() ? `التوقع <b>بالموسم الهجري</b>: كل شهر هجري بيتقارن بنفس الشهر في السنين الهجري اللي فاتت (رمضان برمضان)، بأوزان ${W.join('/')}% للأحدث فالأقدم، وبعدين بيتوزع على الأرباع الميلادية حسب الأيام` : `التوقع = متوسط مرجّح لنفس الربع الميلادي في السنين اللي فاتت (${ys.slice(0, W.length).map((y, i) => `${y}: ${W[i]}%`).join('، ') || 'مفيش مبيعات'})`) + ` — × نمو ${S.set.growth[segState.plan] ?? 0}%. المتاح = المستودعات الرئيسية + تحت الإنتاج + جاري التجهيز${+S.set.pre ? ' − الاستهلاك المتوقع من تاريخ لقطة المخزون لحد بداية الخطة' : ''}. العجز بيتحسب تراكمي، والمخزون بيغطي الربع الأقرب الأول.`;
+  $('#planInfo').innerHTML = (useHijri() ? `التوقع <b>بالموسم الهجري</b>: كل شهر هجري بيتقارن بنفس الشهر في السنين الهجري اللي فاتت (رمضان برمضان)، بأوزان ${W.join('/')}% للأحدث فالأقدم، وبعدين بيتوزع على الأرباع الميلادية حسب الأيام` : `التوقع = متوسط مرجّح لنفس الربع الميلادي في السنين اللي فاتت (${ys.slice(0, W.length).map((y, i) => `${y}: ${W[i]}%`).join('، ') || 'مفيش مبيعات'})`) + ` — × نمو ${S.set.growth[segState.plan] ?? 0}%. المتاح = المستودعات الرئيسية + تحت الإنتاج + جاري التجهيز${+S.set.pre ? ' − الاستهلاك المتوقع من تاريخ لقطة المخزون لحد بداية الخطة' : ''}. العجز بيتحسب تراكمي، والمخزون بيغطي الربع الأقرب الأول.${S.set.useAlt !== false ? ' "من البديل" = فائض الصنف التوأم بالخامة البديلة (لمعة 06 ↔ ميتلك 09، نفس باقي الكود) بعد ما يغطي توقعه هو.' : ''}`;
   const item = g === 'item';
-  const head = [item ? 'الكود الموحد' : g === 'fam' ? 'المنتج' : 'المجموعة', ...(item ? ['اسم الصنف', 'الخامة', 'الموديل', 'الريشيو', 'اللون', 'الوحدة'] : ['عدد الأصناف', 'الوحدات']), 'المخزون الرئيسي', 'تحت الإنتاج', 'جاري التجهيز', 'استهلاك لحد البداية',
+  const head = [item ? 'الكود الموحد' : g === 'fam' ? 'المنتج' : 'المجموعة', ...(item ? ['اسم الصنف', 'الخامة', 'الموديل', 'الريشيو', 'اللون', 'الوحدة'] : ['عدد الأصناف', 'الوحدات']), 'المخزون الرئيسي', 'تحت الإنتاج', 'جاري التجهيز', 'من البديل', 'استهلاك لحد البداية',
     ...P.qs.flatMap(qi => [[`توقع ${qLabel(qi)}`, 'q'], [`عجز ${qLabel(qi)}`, 'sh']]), ['إجمالي العجز', 'sh'], 'أول ربع فيه عجز', 'آخر ميعاد طلب الخام', 'الحالة'];
-  const tot = {F: P.qs.map(() => 0), SH: P.qs.map(() => 0), stock: 0, up: 0, inc: 0, pre: 0, totShort: 0};
-  rows.forEach(x => { x.F.forEach((v, i) => tot.F[i] += v); x.SH.forEach((v, i) => tot.SH[i] += v); tot.stock += x.stock; tot.up += x.up; tot.inc += x.inc; tot.pre += x.pre; tot.totShort += x.totShort; });
+  const tot = {F: P.qs.map(() => 0), SH: P.qs.map(() => 0), stock: 0, up: 0, inc: 0, altIn: 0, pre: 0, totShort: 0};
+  rows.forEach(x => { x.F.forEach((v, i) => tot.F[i] += v); x.SH.forEach((v, i) => tot.SH[i] += v); tot.stock += x.stock; tot.up += x.up; tot.inc += x.inc; tot.altIn += x.altIn; tot.pre += x.pre; tot.totShort += x.totShort; });
   const status = x => {
     if (x.first < 0) return x.preShort > 0 ? '<span class="tag r">عجز قبل بداية الخطة</span>' : '<span class="tag g">مغطّى</span>';
     if (item && x.catches === true) return `<span class="tag g">الخام جاي ويلحق (${dmy(x.eta)})</span>`;
@@ -1142,13 +1156,13 @@ function renderPlan() {
     const d = Math.round((x.orderBy - today()) / DAY); return `<span class="tag ${d <= 30 ? 'o' : 'b'}">فاضل ${d} يوم</span>`;
   };
   const tr = x => `<tr><td class="${item ? 'code' : ''}">${esc(x.key)}</td>${item ? `<td>${esc(x.it.name)}</td><td>${esc(x.it.fab)}</td><td>${esc(x.it.model)}</td><td>${esc(x.it.ratio)}</td><td>${esc(x.it.color)}</td><td>${esc(x.it.unit)}</td>` : `<td class="n">${x.n}</td><td>${Object.keys(x.units).join('، ')}</td>`}
-    <td class="n">${fmt(x.stock)}</td><td class="n">${fmt(x.up)}</td><td class="n">${fmt(x.inc)}</td><td class="n">${fmt(x.pre)}</td>
+    <td class="n">${fmt(x.stock)}</td><td class="n">${fmt(x.up)}</td><td class="n">${fmt(x.inc)}</td><td class="n">${fmt(x.altIn)}</td><td class="n">${fmt(x.pre)}</td>
     ${P.qs.map((qi, i) => `<td class="n">${fmt(x.F[i])}</td><td class="n ${x.SH[i] > 0.0001 ? 'short' : ''}">${fmt(x.SH[i])}</td>`).join('')}
     <td class="n short">${fmt(x.totShort)}</td><td>${x.first >= 0 ? qLabel(P.qs[x.first]) : '-'}</td><td>${x.orderBy ? dmy(x.orderBy) : '-'}</td><td>${status(x)}</td></tr>`;
-  const totRow = `<tr class="tot"><td>الإجمالي</td>${item ? '<td colspan="6"></td>' : '<td colspan="2"></td>'}<td class="n">${fmt(tot.stock)}</td><td class="n">${fmt(tot.up)}</td><td class="n">${fmt(tot.inc)}</td><td class="n">${fmt(tot.pre)}</td>${P.qs.map((_, i) => `<td class="n">${fmt(tot.F[i])}</td><td class="n">${fmt(tot.SH[i])}</td>`).join('')}<td class="n">${fmt(tot.totShort)}</td><td colspan="3"></td></tr>`;
+  const totRow = `<tr class="tot"><td>الإجمالي</td>${item ? '<td colspan="6"></td>' : '<td colspan="2"></td>'}<td class="n">${fmt(tot.stock)}</td><td class="n">${fmt(tot.up)}</td><td class="n">${fmt(tot.inc)}</td><td class="n">${fmt(tot.altIn)}</td><td class="n">${fmt(tot.pre)}</td>${P.qs.map((_, i) => `<td class="n">${fmt(tot.F[i])}</td><td class="n">${fmt(tot.SH[i])}</td>`).join('')}<td class="n">${fmt(tot.totShort)}</td><td colspan="3"></td></tr>`;
   const fam = g === 'fam';
   const kidRow = r => `<tr class="sub"><td>↳ ${esc(r.it.model || r.it.name)} <b>${esc(r.it.ratio)}</b> ${esc(r.it.color)} <span class="muted code">${esc(r.it.u)}</span></td><td class="n"></td><td>${esc(r.it.unit)}</td>
-    <td class="n">${fmt(r.stock)}</td><td class="n">${fmt(r.up)}</td><td class="n">${fmt(r.inc)}</td><td class="n">${fmt(r.pre)}</td>
+    <td class="n">${fmt(r.stock)}</td><td class="n">${fmt(r.up)}</td><td class="n">${fmt(r.inc)}</td><td class="n">${fmt(r.altIn)}</td><td class="n">${fmt(r.pre)}</td>
     ${P.qs.map((qi, i) => `<td class="n">${fmt(r.F[i])}</td><td class="n ${r.SH[i] > 0.0001 ? 'short' : ''}">${fmt(r.SH[i])}</td>`).join('')}
     <td class="n short">${fmt(r.totShort)}</td><td>${r.first >= 0 ? qLabel(P.qs[r.first]) : '-'}</td><td>${r.orderBy ? dmy(r.orderBy) : '-'}</td><td></td></tr>`;
   const out = [totRow];
@@ -1165,8 +1179,8 @@ function renderPlan() {
 $('#planQ').oninput = () => renderPlan();
 $('#planExport').onclick = () => {
   if (!lastPlan) return; const {P, rows, g} = lastPlan; const item = g === 'item';
-  const head = [item ? 'الكود الموحد' : 'المجموعة', ...(item ? ['اسم الصنف', 'القسم', 'الخامة', 'الماركة', 'الموديل', 'الريشيو', 'اللون', 'الوحدة', 'المسار'] : ['عدد الأصناف']), 'المخزون الرئيسي', 'تحت الإنتاج', 'جاري التجهيز', 'استهلاك لحد البداية', ...P.qs.flatMap(qi => [`توقع ${qLabel(qi)}`, `عجز ${qLabel(qi)}`]), 'إجمالي العجز', 'أول ربع فيه عجز', 'آخر ميعاد طلب الخام', 'متأخر؟'];
-  const line = (x, label, n) => [label, ...(item ? [x.it.name, SEGN[x.it.seg], x.it.fab, x.it.brand, x.it.model, x.it.ratio, x.it.color, x.it.unit, x.route.name] : [n]), r3(x.stock), r3(x.up), r3(x.inc), r3(x.pre), ...P.qs.flatMap((_, i) => [r3(x.F[i]), r3(x.SH[i])]), r3(x.totShort), x.first >= 0 ? qLabel(P.qs[x.first]) : '', x.orderBy ? dmy(x.orderBy) : '', x.first >= 0 ? (x.late ? 'متأخر' : 'لأ') : ''];
+  const head = [item ? 'الكود الموحد' : 'المجموعة', ...(item ? ['اسم الصنف', 'القسم', 'الخامة', 'الماركة', 'الموديل', 'الريشيو', 'اللون', 'الوحدة', 'المسار'] : ['عدد الأصناف']), 'المخزون الرئيسي', 'تحت الإنتاج', 'جاري التجهيز', 'من البديل', 'استهلاك لحد البداية', ...P.qs.flatMap(qi => [`توقع ${qLabel(qi)}`, `عجز ${qLabel(qi)}`]), 'إجمالي العجز', 'أول ربع فيه عجز', 'آخر ميعاد طلب الخام', 'متأخر؟'];
+  const line = (x, label, n) => [label, ...(item ? [x.it.name, SEGN[x.it.seg], x.it.fab, x.it.brand, x.it.model, x.it.ratio, x.it.color, x.it.unit, x.route.name] : [n]), r3(x.stock), r3(x.up), r3(x.inc), r3(x.altIn || 0), r3(x.pre), ...P.qs.flatMap((_, i) => [r3(x.F[i]), r3(x.SH[i])]), r3(x.totShort), x.first >= 0 ? qLabel(P.qs[x.first]) : '', x.orderBy ? dmy(x.orderBy) : '', x.first >= 0 ? (x.late ? 'متأخر' : 'لأ') : ''];
   const aoa = [head];
   for (const x of rows) { aoa.push(line(x, x.key, x.n)); if (g === 'fam') for (const r of x.kids) aoa.push(line(r, `   ↳ ${r.it.model} | ${r.it.ratio} | ${r.it.color} | ${r.it.u}`, '')); }
   download(`التوقع والعجز - ${SEGN[segState.plan]} - ${qShort(P.start)}.xlsx`, aoa, 'التوقع والعجز');
@@ -1676,7 +1690,7 @@ $('#sFam').addEventListener('change', e => { const t = e.target; if (!t.dataset.
 /* ================= الإعدادات ================= */
 function renderSettings() {
   const s = S.set;
-  $('#sWeights').value = s.weights.join(','); $('#sSafety').value = s.safety; $('#sBuffer').value = s.buffer; $('#sPre').value = String(s.pre); $('#sSeason').value = s.season || 'hijri';
+  $('#sWeights').value = s.weights.join(','); $('#sSafety').value = s.safety; $('#sBuffer').value = s.buffer; $('#sPre').value = String(s.pre); $('#sAlt').value = s.useAlt === false ? '0' : '1'; $('#sSeason').value = s.season || 'hijri';
   $('#sGrowth').innerHTML = SEGS.filter(x => x[0] !== 'all').map(([k, l]) => `<label class="f">${l}<input type="number" step="any" data-g="${k}" value="${s.growth[k] ?? 0}"></label>`).join('');
   renderRoutes();
   renderCons(); renderCaps(); renderFamRules();
@@ -1731,7 +1745,7 @@ $('#saveSet').onclick = () => {
   const s = S.set;
   const w = $('#sWeights').value.split(/[,،\s]+/).map(Number).filter(x => x > 0); if (!w.length) return alert('الأوزان مش مظبوطة.');
   let tree; try { tree = JSON.parse($('#sTree').value); if (!tree.fabric || !tree.model || !tree.ratio) throw 0; } catch (e) { return alert('الشجرة فيها غلط في الصيغة (JSON). ما اتحفظتش.'); }
-  s.weights = w; s.safety = num($('#sSafety').value); s.buffer = num($('#sBuffer').value); s.pre = +$('#sPre').value; s.season = $('#sSeason').value;
+  s.weights = w; s.safety = num($('#sSafety').value); s.buffer = num($('#sBuffer').value); s.pre = +$('#sPre').value; s.useAlt = $('#sAlt').value === '1'; s.season = $('#sSeason').value;
   $$('#sGrowth input').forEach(i => s.growth[i.dataset.g] = num(i.value));
   s.channels = $('#sChannels').value; s.exclWords = $('#sExclWords').value; s.exclPref = $('#sExclPref').value; s.skipWh = $('#sSkipWh').value;
   s.cons = s.cons.filter(c => c.fab && c.y > 0); s.caps = s.caps.filter(c => c.fab);
