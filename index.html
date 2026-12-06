@@ -519,6 +519,7 @@ function touchItem(key, code, name, unit, src) {
 }
 function refreshItems() {
   for (const it of Object.values(S.items)) {
+    if (it.fixed) continue;
     Object.assign(it, decode(it.code, it.name, topUnit(it)));
     it.u = it.u; // المفتاح ثابت
     it.unit = topUnit(it);
@@ -826,6 +827,7 @@ $('#supFile').addEventListener('change', async e => {
     const d = parseDate(v(C.dt)); const code = cleanCode(v(C.code));
     out.push({kind, st, fac: String(v(C.fac) ?? '').trim(), fab: String(v(C.fab) ?? '').trim(), code: /^\d{11,}$/.test(code) ? code : '', pre: /^\d{3,10}$/.test(code) ? code : '', sl, ra: String(v(C.ra) ?? '').trim().toUpperCase(), wd, emb, qty, date: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '', note: String(v(C.note) ?? '').trim()});
   }
+  for (const [k, it] of Object.entries(S.items)) if (it.fixed && it.src && it.src.supplyNew) delete S.items[k];
   S.supply = {file: f.name, at: new Date().toISOString(), rows: out}; SUPSIG = '';
   for (const r of out) if (r.code) { const k = keyOf(r.code, '', ''); if (!S.items[k]) touchItem(k, r.code, '', '', 'supply'); }
   refreshItems(); save(); e.target.value = ''; renderAll();
@@ -836,7 +838,7 @@ function calcSupply() {
   if (sig === SUPSIG) return; SUPSIG = sig; SUP = {}; FABIN = {}; SUPUN = []; SUPROWS = [];
   if (!S.supply) return;
   const cur = qIdx(today()); const qs = [1, 2, 3, 4].map(i => cur + i);
-  const all = Object.values(S.items); const W = it => qs.reduce((a, qi) => a + forecast(it.u, qi, it.seg), 0);
+  const all = Object.values(S.items).filter(it => !it.fixed); const W = it => qs.reduce((a, qi) => a + forecast(it.u, qi, it.seg), 0);
   const add = (k, kind, q) => { const x = SUP[k] || (SUP[k] = {up: 0, inc: 0}); if (kind === 'done') x.inc += q; else x.up += q; };
   for (const r of S.supply.rows) {
     const res = {r, how: '', n: 0};
@@ -857,7 +859,17 @@ function calcSupply() {
       if (r.wd && r.wd !== 'NOR' && !new RegExp('(^|\\D)' + r.wd + '(\\D|$)').test(it.model || '')) return false;
       return it.seg !== 'mix';
     });
-    if (!cand.length) { res.how = 'مالقيتش صنف مطابق'; SUPUN.push(res); SUPROWS.push(res); continue; }
+    if (!cand.length) {
+      // صنف جديد بالتفصيلة دي (مالوش مبيعات ولا مخزون): يتسجل كصنف جديد تحت منتجه
+      if (fabC && (r.sl || r.emb) && r.ra) {
+        const model = [r.sl || 'كم', r.emb || '', r.wd && r.wd !== 'NOR' ? 'عرض ' + r.wd : ''].filter(Boolean).join(' ');
+        const k = `جديد:${fabC}|${model}|${r.ra}`;
+        const cc = {}; all.filter(x => x.fabC === fabC && x.color).forEach(x => cc[x.color] = (cc[x.color] || 0) + 1); const col = (Object.entries(cc).sort((a, b) => b[1] - a[1])[0] || [''])[0];
+        if (!S.items[k]) S.items[k] = {u: k, code: '', name: `جديد — ${S.set.tree.fabric[fabC] || r.fab} ${model} ${r.ra}`, units: {'درزن': 1}, codes: {}, src: {supplyNew: 1}, fixed: 1, fabC, fab: S.set.tree.fabric[fabC] || r.fab, model, modelC: '', ratio: r.ra, ratioC: '', color: col, colorC: '', brand: '', kind: 'std', seg: 'jal', unit: 'درزن', nCodes: 0};
+        add(k, r.kind, r.qty); res.how = 'صنف جديد (مالوش مبيعات ولا مخزون) — اتسجل تحت منتجه'; res.n = 1; SUPROWS.push(res); continue;
+      }
+      res.how = 'مالقيتش صنف مطابق'; SUPUN.push(res); SUPROWS.push(res); continue;
+    }
     const w = cand.map(W); const sw = w.reduce((a, b) => a + b, 0);
     cand.forEach((it, i) => add(it.u, r.kind, r.qty * (sw ? w[i] / sw : 1 / cand.length)));
     res.how = `اتوزع على ${cand.length} صنف${sw ? ' حسب التوقع' : ' بالتساوي'}`; res.n = cand.length; SUPROWS.push(res);
@@ -876,7 +888,7 @@ function renderSupInfo() {
   if (!S.supply) { el.innerHTML = '<p class="muted">لسه ما اترفعش.</p>'; return; }
   const by = k => S.supply.rows.filter(r => r.kind === k).reduce((a, r) => a + r.qty, 0);
   el.innerHTML = `<div class="msg ${SUPUN.length ? 'inf' : 'ok'}">ملف <b>${esc(S.supply.file)}</b>: ${S.supply.rows.length} سطر — خام في الطريق ${fmt(by('raw'))} درزن، تحت الإنتاج ${fmt(by('prod'))}، منتج تام في المصنع ${fmt(by('done'))}.${SUPUN.length ? ` <b>${SUPUN.length} سطر ما اتربطش</b> (تحت).` : ' كل السطور اتربطت.'}</div>` +
-    tableHTML(['الحالة', 'المصنع', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code || r.pre)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : esc(how)}</td></tr>`));
+    tableHTML(['الحالة', 'المصنع', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code || r.pre)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش معروفة|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : /جديد/.test(how) ? `<span class="tag o">${esc(how)}</span>` : esc(how)}</td></tr>`));
 }
 
 /* ================= التوقع ================= */
@@ -1199,7 +1211,7 @@ function famAttrs(it) {
 let FAMVAR = {};
 function calcFamVar() {
   const V = {};
-  for (const it of Object.values(S.items)) { if (!it.fabC) continue; const a = famAttrs(it); const v = V[it.fabC] || (V[it.fabC] = {type: new Set(), brand: new Set(), sleeve: new Set(), emb: new Set(), color: new Set()}); for (const [k] of FAM_ATTRS) v[k].add(a[k]); }
+  for (const it of Object.values(S.items)) { if (!it.fabC || it.fixed) continue; const a = famAttrs(it); const v = V[it.fabC] || (V[it.fabC] = {type: new Set(), brand: new Set(), sleeve: new Set(), emb: new Set(), color: new Set()}); for (const [k] of FAM_ATTRS) v[k].add(a[k]); }
   FAMVAR = {}; for (const [f, v] of Object.entries(V)) FAMVAR[f] = Object.fromEntries(FAM_ATTRS.map(([k]) => [k, k === 'type' ? [...v[k]].some(Boolean) : v[k].size > 1]));
 }
 function famUse(fabC, k) { const r = ((S.set.famRules || {})[fabC] || {})[k]; if (r === '1') return true; if (r === '0') return false; if (k === 'brand') return false; return !!(FAMVAR[fabC] || {})[k]; }
