@@ -107,6 +107,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 <section class="tab on" id="t-dash">
   <div class="card"><h2>الوضع الحالي</h2><div class="kpis" id="dashKpis"></div></div>
   <div class="card"><h2>تنبيهات</h2><div id="dashWarn"></div></div>
+  <div class="card"><h2>المواسم الجاية</h2><div id="dashSeasons"></div></div>
   <div class="card"><h2>نسخة احتياطية</h2>
     <p class="muted">الداتا محفوظة على المتصفح ده بس. خد نسخة احتياطية بعد أي رفع مهم، وترجّعها لو غيرت الجهاز أو المتصفح.</p>
     <div class="row">
@@ -277,6 +278,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 <section class="tab" id="t-set">
   <div class="card"><h2>التوقع</h2>
     <div class="row">
+      <label class="f">أساس الموسمية<select id="sSeason"><option value="hijri">هجري (رمضان برمضان)</option><option value="greg">ميلادي (الربع بالربع)</option></select></label>
       <label class="f">أوزان السنين (الأحدث الأول، بالنسبة %)<input id="sWeights" style="width:160px" placeholder="50,30,20"></label>
       <label class="f">رصيد أمان (% من توقع الربع)<input type="number" id="sSafety"></label>
       <label class="f">البضاعة توصل قبل بداية الربع بـ (يوم)<input type="number" id="sBuffer"></label>
@@ -354,15 +356,27 @@ const r3 = n => Math.round(n * 1000) / 1000;
 const DAY = 864e5;
 const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
 const iso = d => d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` : '';
-const dmy = d => d ? `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}` : '';
+const dmyG = d => d ? `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}` : '';
+/* ---------- الهجري (أم القرى) ---------- */
+const HMN = ['محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى', 'جمادى الآخرة', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة'];
+let HFMT = null; try { HFMT = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', {day: 'numeric', month: 'numeric', year: 'numeric'}); if (!HFMT.formatToParts(new Date(2025, 2, 1)).some(p => p.type === 'year' && p.value === '1446')) HFMT = null; } catch (e) { HFMT = null; }
+const HCACHE = new Map();
+function hij(d) {
+  if (!HFMT || !d) return null; const k = d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate(); let v = HCACHE.get(k); if (v) return v;
+  const p = HFMT.formatToParts(d); const g = t => +((p.find(x => x.type === t) || {}).value); v = {y: g('year'), m: g('month'), d: g('day')}; HCACHE.set(k, v); return v;
+}
+const hKey = h => h.y + '-' + String(h.m).padStart(2, '0');
+const hStr = d => { const h = hij(d); return h ? `${h.d} ${HMN[h.m - 1]} ${h.y}هـ` : ''; };
+function hSpan(a, b) { const x = hij(a), y = hij(b); if (!x || !y) return ''; if (x.y === y.y && x.m === y.m) return `${HMN[x.m - 1]} ${x.y}`; return x.y === y.y ? `${HMN[x.m - 1]}–${HMN[y.m - 1]} ${y.y}` : `${HMN[x.m - 1]} ${x.y}–${HMN[y.m - 1]} ${y.y}`; }
+const dmy = d => d ? (hij(d) ? `${dmyG(d)} (${hStr(d)})` : dmyG(d)) : '';
 const parseISO = s => { if (!s) return null; const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : null; };
-const addDays = (d, n) => new Date(d.getTime() + n * DAY);
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 const DEF_CONS = [{"fab": "01", "model": "*", "y": 41.5}, {"fab": "02", "model": "*", "y": 37.5}, {"fab": "04", "model": "*", "y": 41.5}, {"fab": "06", "model": "*", "y": 41.5}, {"fab": "07", "model": "*", "y": 37.5}, {"fab": "08", "model": "*", "y": 39}, {"fab": "09", "model": "*", "y": 41.5}, {"fab": "22", "model": "*", "y": 38}, {"fab": "32", "model": "*", "y": 42}, {"fab": "34", "model": "*", "y": 39}, {"fab": "42", "model": "*", "y": 39}, {"fab": "43", "model": "*", "y": 41.5}, {"fab": "44", "model": "*", "y": 41.5}, {"fab": "45", "model": "*", "y": 41.5}, {"fab": "61", "model": "*", "y": 39}, {"fab": "64", "model": "*", "y": 39}];
 const DEF_CAPS = [{"fab": "01", "emb": "مطرز", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "01", "emb": "عادي", "ryd": 600, "egy": 500, "allow": "both", "note": ""}, {"fab": "02", "emb": "*", "ryd": 650, "egy": 400, "allow": "both", "note": ""}, {"fab": "04", "emb": "مطرز", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "04", "emb": "عادي", "ryd": 600, "egy": 500, "allow": "both", "note": ""}, {"fab": "06", "emb": "*", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "07", "emb": "*", "ryd": 650, "egy": 400, "allow": "both", "note": ""}, {"fab": "08", "emb": "*", "ryd": 550, "egy": 400, "allow": "both", "note": ""}, {"fab": "09", "emb": "*", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "22", "emb": "*", "ryd": 350, "egy": 500, "allow": "both", "note": ""}, {"fab": "32", "emb": "*", "ryd": 650, "egy": 500, "allow": "both", "note": "وممكن في الهند"}, {"fab": "34", "emb": "*", "ryd": 350, "egy": 500, "allow": "both", "note": ""}, {"fab": "42", "emb": "*", "ryd": 650, "egy": 500, "allow": "both", "note": ""}, {"fab": "43", "emb": "*", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "44", "emb": "*", "ryd": 700, "egy": 520, "allow": "both", "note": ""}, {"fab": "45", "emb": "*", "ryd": 600, "egy": 500, "allow": "egy", "note": ""}, {"fab": "64", "emb": "*", "ryd": 350, "egy": 500, "allow": "both", "note": ""}];
 function defSettings() {
   return {
-    weights: [50, 30, 20], safety: 0, buffer: 0, pre: 1,
+    season: 'hijri', weights: [50, 30, 20], safety: 0, buffer: 0, pre: 1,
     growth: {jal: 0, thobe: 0, under: 0, mix: 0, other: 0},
     routes: [
       {id: 'ryd', name: 'خام ← مصنع الرياض', factory: 'ryd', stages: [{n: 'تجهيز القماش', d: 90, pre: 1}, {n: 'شحن القماش للمصنع', d: 30, pre: 1}, {n: 'إنتاج', d: 30, pre: 0}]},
@@ -558,11 +572,12 @@ function importSales(sheet) {
     if (!y) y = fixedYear;
     if (!y || !q) { st.noDate++; continue; }
     const key = keyOf(code, name, unit);
-    const Y = byYear[y] || (byYear[y] = {items: {}, rows: 0, maxDate: ''});
+    const Y = byYear[y] || (byYear[y] = {items: {}, rows: 0, maxDate: '', minDate: ''});
     const it = Y.items[key] || (Y.items[key] = {q: [0, 0, 0, 0], ch: {}});
     it.q[q - 1] += qty; if (mo) { it.m = it.m || Array(12).fill(0); it.m[mo - 1] += qty; } const ch = channelOf(wh); (it.ch[ch] || (it.ch[ch] = [0, 0, 0, 0]))[q - 1] += qty;
     Y.rows++; st.rows++;
-    if (dt) { const s = `${dt.y}-${String(dt.m).padStart(2, '0')}-${String(dt.d).padStart(2, '0')}`; if (s > Y.maxDate) Y.maxDate = s; }
+    if (dt) { const s = `${dt.y}-${String(dt.m).padStart(2, '0')}-${String(dt.d).padStart(2, '0')}`; if (s > Y.maxDate) Y.maxDate = s; if (!Y.minDate || s < Y.minDate) Y.minDate = s;
+      const h = hij(new Date(dt.y, dt.m - 1, dt.d)); if (h) { it.h = it.h || {}; const k = hKey(h); it.h[k] = (it.h[k] || 0) + qty; } }
     pending.push([key, code, name, unit]);
   }
   const yrs = Object.keys(byYear);
@@ -571,7 +586,7 @@ function importSales(sheet) {
   if (over.length && !confirm(`السنين دي مرفوعة قبل كده وهتتبدل: ${over.join('، ')}. أكمل؟`)) return;
   for (const [key, code, name, unit] of pending) touchItem(key, code, name, unit, 'sales');
   const at = new Date().toISOString();
-  for (const y of yrs) { for (const it of Object.values(byYear[y].items)) { it.q = it.q.map(r3); if (it.m) it.m = it.m.map(r3); for (const k in it.ch) it.ch[k] = it.ch[k].map(r3); } S.sales[y] = {file: salesWB._name, at, ...byYear[y]}; }
+  for (const y of yrs) { for (const it of Object.values(byYear[y].items)) { it.q = it.q.map(r3); if (it.m) it.m = it.m.map(r3); if (it.h) for (const k in it.h) it.h[k] = r3(it.h[k]); for (const k in it.ch) it.ch[k] = it.ch[k].map(r3); } S.sales[y] = {file: salesWB._name, at, ...byYear[y]}; }
   refreshItems(); save();
   msg('#salesMsg', `اتسجل ${st.rows.toLocaleString()} سطر بيع في ${yrs.join('، ')}، لـ ${new Set(pending.map(p => p[0])).size.toLocaleString()} كود موحد.` +
     `<br>اتشال: ${st.skipWh} سطر مخزن مستبعد، ${st.excl} صنف مستبعد (زي ادلاست)، ${st.zero} كمية صفر، ${st.noDate} من غير تاريخ، ${st.noCode} من غير كود.`, 'ok');
@@ -697,14 +712,15 @@ $('#manFile').addEventListener('change', async e => {
 $('#manClear').onclick = () => { if (confirm('تصفير كل كميات تحت الإنتاج وجاري التجهيز؟')) { S.manual = {}; save(); renderAll(); } };
 
 /* ================= التوقع ================= */
-const qLabel = i => `Q${(i % 4) + 1} ${Math.floor(i / 4)}`;
+const qShort = i => `Q${(i % 4) + 1} ${Math.floor(i / 4)}`;
+const qLabel = i => { const sp = hSpan(qStart(i), qEnd(i)); return qShort(i) + (sp ? ` (${sp})` : ''); };
 const qIdx = d => d.getFullYear() * 4 + Math.floor(d.getMonth() / 3);
 const qStart = i => new Date(Math.floor(i / 4), (i % 4) * 3, 1);
 const qEnd = i => addDays(qStart(i + 1), -1);
 function yearsDesc() { return Object.keys(S.sales).map(Number).sort((a, b) => b - a); }
 let QT = {};
 function calcQT() { // السنين/الأرباع اللي داتاها كاملة
-  QT = {};
+  calcH(); QT = {};
   for (const y of yearsDesc()) {
     const Y = S.sales[y]; const tot = [0, 0, 0, 0];
     for (const it of Object.values(Y.items)) for (let q = 0; q < 4; q++) tot[q] += it.q[q];
@@ -712,7 +728,28 @@ function calcQT() { // السنين/الأرباع اللي داتاها كام�
     QT[y] = tot.map((t, q) => t > 0 && (!md || md >= addDays(qEnd(y * 4 + q), -30)));
   }
 }
+let HT = null, HSIG = '', HI = {}, HTOT = {}, COV = null, HAS_H = false;
+function buildHT() { if (HT || !HFMT) return HT; HT = {}; for (let d = new Date(2018, 0, 1); d <= new Date(2034, 11, 31); d = addDays(d, 1)) { const h = hij(d); const k = hKey(h); const e = HT[k] || (HT[k] = {y: h.y, m: h.m, start: d, end: d, days: 0}); e.end = d; e.days++; } return HT; }
+function calcH() {
+  const sig = Object.values(S.sales).map(y => y.at + y.rows).join('|'); if (sig === HSIG) return; HSIG = sig; HI = {}; HTOT = {}; HAS_H = false; let mn = '', mx = '';
+  for (const Y of Object.values(S.sales)) {
+    if (Y.minDate && (!mn || Y.minDate < mn)) mn = Y.minDate; if (Y.maxDate && Y.maxDate > mx) mx = Y.maxDate;
+    for (const [k, it] of Object.entries(Y.items)) if (it.h) { HAS_H = true; const t = HI[k] || (HI[k] = {}); for (const [hk, v] of Object.entries(it.h)) { t[hk] = (t[hk] || 0) + v; HTOT[hk] = (HTOT[hk] || 0) + v; } }
+  }
+  COV = mn && mx ? {min: parseISO(mn), max: parseISO(mx)} : null; if (HAS_H) buildHT();
+}
+const useHijri = () => S.set.season !== 'greg' && HAS_H && HT;
+function hmOK(k) { const e = HT && HT[k]; return !!(e && COV && HTOT[k] > 0 && e.start >= addDays(COV.min, -3) && e.end <= addDays(COV.max, 3)); }
+function forecastHM(key, y, m) { // متوسط مرجّح لنفس الشهر الهجري في السنين الهجري اللي فاتت
+  const W = S.set.weights; let sw = 0, sv = 0, k = 0; const t = HI[key] || {};
+  for (let yy = y - 1; yy >= y - 8 && k < W.length; yy--) { const hk = yy + '-' + String(m).padStart(2, '0'); if (!hmOK(hk)) continue; sv += W[k] * (t[hk] || 0); sw += W[k]; k++; }
+  return sw ? sv / sw : 0;
+}
+const PFC = new Map();
+function periodHM(a, b) { const ck = +a + '|' + +b; let v = PFC.get(ck); if (v) return v; const acc = {}; for (let d = new Date(a); d <= b; d = addDays(d, 1)) { const k = hKey(hij(d)); acc[k] = (acc[k] || 0) + 1; } v = Object.entries(acc).map(([k, n]) => ({y: +k.slice(0, 4), m: +k.slice(5), frac: n / ((HT[k] || {}).days || 30)})); PFC.set(ck, v); return v; }
+function forecastPeriod(key, a, b, seg) { let s = 0; for (const p of periodHM(a, b)) s += p.frac * forecastHM(key, p.y, p.m); return Math.max(0, s * (1 + (S.set.growth[seg] || 0) / 100)); }
 function forecast(key, qi, seg) {
+  if (useHijri() && HI[key]) return forecastPeriod(key, qStart(qi), qEnd(qi), seg);
   const y = Math.floor(qi / 4), q = qi % 4, W = S.set.weights;
   let sw = 0, sv = 0, k = 0;
   for (const yr of yearsDesc()) {
@@ -808,9 +845,23 @@ function renderDash() {
   const noC = fabsUsed.filter(f => !S.set.cons.some(c => c.fab === f)); const noK = fabsUsed.filter(f => !S.set.caps.some(c => c.fab === f));
   if (noC.length) W.push(['inf', `خامات عليها مبيعات ومالهاش استهلاك: ${noC.map(f => f + ' ' + (S.set.tree.fabric[f] || '')).join('، ')}`]);
   if (noK.length) W.push(['inf', `خامات عليها مبيعات ومالهاش طاقة إنتاج: ${noK.map(f => f + ' ' + (S.set.tree.fabric[f] || '')).join('، ')}`]);
+  if (S.set.season !== 'greg' && ys.length && !HAS_H) W.push(['err', 'ملفات المبيعات المرفوعة مفيهاش تاريخ يومي (أو اترفعت قبل إضافة الهجري)، فالتوقع ماشي على الربع الميلادي. ارفعها تاني بعمود التاريخ عشان المواسم الهجري تتحسب صح.']);
+  if (!HFMT) W.push(['err', 'المتصفح ده مش بيدعم التقويم الهجري (أم القرى). استخدم Chrome أو Edge محدّث.']);
+  renderSeasons();
   $('#dashWarn').innerHTML = W.map(([c, t]) => `<div class="msg ${c}">${t}</div>`).join('') || '<div class="msg ok">مفيش تنبيهات.</div>';
 }
 
+function renderSeasons() {
+  const el = $('#dashSeasons'); if (!el) return; if (!HFMT) { el.innerHTML = ''; return; } buildHT();
+  const h0 = hij(today()); const rows = [];
+  for (let y = h0.y; y <= h0.y + 2; y++) {
+    const r = HT[y + '-09'], sh = HT[y + '-10'], dh = HT[y + '-12'];
+    if (r && r.end >= today()) rows.push(['رمضان ' + y, r.start, r.end]);
+    if (sh && sh.start >= today()) rows.push(['عيد الفطر ' + y, sh.start, addDays(sh.start, 2)]);
+    if (dh && addDays(dh.start, 9) >= today()) rows.push(['عيد الأضحى ' + y, addDays(dh.start, 9), addDays(dh.start, 12)]);
+  }
+  el.innerHTML = tableHTML(['الموسم', 'من', 'إلى', 'الربع الميلادي', 'فاضل'], rows.slice(0, 6).map(([n, a, b]) => `<tr><td><b>${n}</b></td><td>${dmy(a)}</td><td>${dmy(b)}</td><td>${qShort(qIdx(a))}</td><td>${Math.max(0, Math.round((a - today()) / DAY))} يوم</td></tr>`));
+}
 function renderYears() {
   const ys = yearsDesc();
   $('#yearsList').innerHTML = ys.length ? tableHTML(['السنة', 'الملف', 'سطور', 'أكواد', 'Q1', 'Q2', 'Q3', 'Q4', 'آخر تاريخ', ''], ys.map(y => {
@@ -909,7 +960,7 @@ function renderPlan() {
   rows.sort((a, b) => (a.first < 0 ? 99 : a.first) - (b.first < 0 ? 99 : b.first) || b.totShort - a.totShort);
   lastPlan = {P, rows, g};
   const ys = yearsDesc(); const W = S.set.weights;
-  $('#planInfo').innerHTML = `التوقع = متوسط مرجّح لنفس الربع في السنين اللي فاتت (${ys.slice(0, W.length).map((y, i) => `${y}: ${W[i]}%`).join('، ') || 'مفيش مبيعات'}) × نمو ${S.set.growth[segState.plan] ?? 0}%. المتاح = المستودعات الرئيسية + تحت الإنتاج + جاري التجهيز${+S.set.pre ? ' − الاستهلاك المتوقع من تاريخ لقطة المخزون لحد بداية الخطة' : ''}. العجز بيتحسب تراكمي، والمخزون بيغطي الربع الأقرب الأول.`;
+  $('#planInfo').innerHTML = (useHijri() ? `التوقع <b>بالموسم الهجري</b>: كل شهر هجري بيتقارن بنفس الشهر في السنين الهجري اللي فاتت (رمضان برمضان)، بأوزان ${W.join('/')}% للأحدث فالأقدم، وبعدين بيتوزع على الأرباع الميلادية حسب الأيام` : `التوقع = متوسط مرجّح لنفس الربع الميلادي في السنين اللي فاتت (${ys.slice(0, W.length).map((y, i) => `${y}: ${W[i]}%`).join('، ') || 'مفيش مبيعات'})`) + ` — × نمو ${S.set.growth[segState.plan] ?? 0}%. المتاح = المستودعات الرئيسية + تحت الإنتاج + جاري التجهيز${+S.set.pre ? ' − الاستهلاك المتوقع من تاريخ لقطة المخزون لحد بداية الخطة' : ''}. العجز بيتحسب تراكمي، والمخزون بيغطي الربع الأقرب الأول.`;
   const item = g === 'item';
   const head = [item ? 'الكود الموحد' : g === 'fam' ? 'المنتج' : 'المجموعة', ...(item ? ['اسم الصنف', 'الخامة', 'الموديل', 'الريشيو', 'اللون', 'الوحدة'] : ['عدد الأصناف', 'الوحدات']), 'المخزون الرئيسي', 'تحت الإنتاج', 'جاري التجهيز', 'استهلاك لحد البداية',
     ...P.qs.flatMap(qi => [[`توقع ${qLabel(qi)}`, 'q'], [`عجز ${qLabel(qi)}`, 'sh']]), ['إجمالي العجز', 'sh'], 'أول ربع فيه عجز', 'آخر ميعاد طلب الخام', 'الحالة'];
@@ -950,7 +1001,7 @@ $('#planExport').onclick = () => {
   const line = (x, label, n) => [label, ...(item ? [x.it.name, SEGN[x.it.seg], x.it.fab, x.it.brand, x.it.model, x.it.ratio, x.it.color, x.it.unit, x.route.name] : [n]), r3(x.stock), r3(x.up), r3(x.inc), r3(x.pre), ...P.qs.flatMap((_, i) => [r3(x.F[i]), r3(x.SH[i])]), r3(x.totShort), x.first >= 0 ? qLabel(P.qs[x.first]) : '', x.orderBy ? dmy(x.orderBy) : '', x.first >= 0 ? (x.late ? 'متأخر' : 'لأ') : ''];
   const aoa = [head];
   for (const x of rows) { aoa.push(line(x, x.key, x.n)); if (g === 'fam') for (const r of x.kids) aoa.push(line(r, `   ↳ ${r.it.model} | ${r.it.ratio} | ${r.it.color} | ${r.it.u}`, '')); }
-  download(`التوقع والعجز - ${SEGN[segState.plan]} - ${qLabel(P.start)}.xlsx`, aoa, 'التوقع والعجز');
+  download(`التوقع والعجز - ${SEGN[segState.plan]} - ${qShort(P.start)}.xlsx`, aoa, 'التوقع والعجز');
 };
 
 
@@ -979,6 +1030,7 @@ function famKey(it) {
 
 
 function forecastMonth(key, y, m, seg) { // m: 1..12
+  if (useHijri() && HI[key]) return forecastPeriod(key, new Date(y, m - 1, 1), new Date(y, m, 0), seg);
   const qi = y * 4 + Math.ceil(m / 3) - 1; const W = S.set.weights; let sw = 0, sv = 0, k = 0;
   for (const yr of yearsDesc()) {
     if (yr >= y || k >= W.length) continue; if (!QT[yr] || !QT[yr][Math.ceil(m / 3) - 1]) continue;
@@ -1050,7 +1102,7 @@ function renderSpMap(sheet) {
   };
 }
 function targetQs(t) { if (t[0] === 'Y') { const y = +t.slice(1); return [y * 4, y * 4 + 1, y * 4 + 2, y * 4 + 3]; } if (t[0] === 'M') { const [y, m] = t.slice(1).split('-').map(Number); return [y * 4 + Math.ceil(m / 3) - 1]; } return [+t]; }
-const targetLabel = t => t[0] === 'Y' ? 'سنة ' + t.slice(1) : t[0] === 'M' ? (([y, m]) => AR_M[m - 1] + ' ' + y)(t.slice(1).split('-').map(Number)) : qLabel(+t);
+const targetLabel = t => t[0] === 'Y' ? 'سنة ' + t.slice(1) : t[0] === 'M' ? (([y, m]) => { const sp = hSpan(new Date(y, m - 1, 1), new Date(y, m, 0)); return AR_M[m - 1] + ' ' + y + (sp ? ` (${sp})` : ''); })(t.slice(1).split('-').map(Number)) : qLabel(+t);
 function fcTarget(it, t) { if (t[0] === 'M') { const [y, m] = t.slice(1).split('-').map(Number); return forecastMonth(it.u, y, m, it.seg); } return targetQs(t).reduce((a, qi) => a + forecast(it.u, qi, it.seg), 0); }
 const targetOrder = t => t[0] === 'M' ? (([y, m]) => y * 12 + m - 1)(t.slice(1).split('-').map(Number)) * 10 : t[0] === 'Y' ? (+t.slice(1) * 12 + 11) * 10 + 9 : (Math.floor(+t / 4) * 12 + (+t % 4) * 3 + 2) * 10 + 5;
 let lastSp = null;
@@ -1190,7 +1242,7 @@ $('#rpExport').onclick = () => {
     add('مقارنة', cmp);
   }
   wb.Workbook = {Views: [{RTL: true}]};
-  XLSX.writeFile(wb, `تقرير الإنتاج - ${SEGN[seg]} - ${qLabel(planParams().start)}.xlsx`);
+  XLSX.writeFile(wb, `تقرير الإنتاج - ${SEGN[seg]} - ${qShort(planParams().start)}.xlsx`);
 };
 
 /* ================= الخامات ================= */
@@ -1456,7 +1508,7 @@ $('#sFam').addEventListener('change', e => { const t = e.target; if (!t.dataset.
 /* ================= الإعدادات ================= */
 function renderSettings() {
   const s = S.set;
-  $('#sWeights').value = s.weights.join(','); $('#sSafety').value = s.safety; $('#sBuffer').value = s.buffer; $('#sPre').value = String(s.pre);
+  $('#sWeights').value = s.weights.join(','); $('#sSafety').value = s.safety; $('#sBuffer').value = s.buffer; $('#sPre').value = String(s.pre); $('#sSeason').value = s.season || 'hijri';
   $('#sGrowth').innerHTML = SEGS.filter(x => x[0] !== 'all').map(([k, l]) => `<label class="f">${l}<input type="number" step="any" data-g="${k}" value="${s.growth[k] ?? 0}"></label>`).join('');
   renderRoutes();
   renderCons(); renderCaps(); renderFamRules();
@@ -1511,7 +1563,7 @@ $('#saveSet').onclick = () => {
   const s = S.set;
   const w = $('#sWeights').value.split(/[,،\s]+/).map(Number).filter(x => x > 0); if (!w.length) return alert('الأوزان مش مظبوطة.');
   let tree; try { tree = JSON.parse($('#sTree').value); if (!tree.fabric || !tree.model || !tree.ratio) throw 0; } catch (e) { return alert('الشجرة فيها غلط في الصيغة (JSON). ما اتحفظتش.'); }
-  s.weights = w; s.safety = num($('#sSafety').value); s.buffer = num($('#sBuffer').value); s.pre = +$('#sPre').value;
+  s.weights = w; s.safety = num($('#sSafety').value); s.buffer = num($('#sBuffer').value); s.pre = +$('#sPre').value; s.season = $('#sSeason').value;
   $$('#sGrowth input').forEach(i => s.growth[i.dataset.g] = num(i.value));
   s.channels = $('#sChannels').value; s.exclWords = $('#sExclWords').value; s.exclPref = $('#sExclPref').value; s.skipWh = $('#sSkipWh').value;
   s.cons = s.cons.filter(c => c.fab && c.y > 0); s.caps = s.caps.filter(c => c.fab);
