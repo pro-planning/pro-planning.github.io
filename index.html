@@ -1657,7 +1657,14 @@ document.addEventListener('click', e => {
 new MutationObserver(muts => { for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) n.querySelectorAll && n.querySelectorAll('.tw table').forEach(applySort); }).observe(document.body, {childList: true, subtree: true});
 
 /* ================= التنقل ================= */
-$('#nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; curTab = b.dataset.t; $$('#nav button').forEach(x => x.classList.toggle('on', x === b)); $$('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + curTab)); renderAll(); };
+function showTab(t) { if (!$('#t-' + t)) t = 'dash'; curTab = t; $$('#nav button').forEach(x => x.classList.toggle('on', x.dataset.t === t)); $$('.tab').forEach(x => x.classList.toggle('on', x.id === 't-' + t)); if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t); }
+$('#nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; showTab(b.dataset.t); saveUI(); renderAll(); };
+/* حفظ حالة الشاشة (التبويب والاختيارات) عشان الريفرش يرجعك لنفس المكان */
+const UI_SEL = ['#planStart', '#planN', '#planGroup', '#planFab', '#rpMode', '#spGroup', '#spFilter', '#spThr', '#capBasis'];
+function saveUI() { try { const v = {seg: segState}; UI_SEL.forEach(id => { const el = $(id); if (el) v[id] = el.type === 'checkbox' ? el.checked : el.value; }); v['#planOnlyShort'] = $('#planOnlyShort').checked; localStorage.setItem('pp-ui', JSON.stringify(v)); } catch (e) {} }
+function loadUI() { try { const v = JSON.parse(localStorage.getItem('pp-ui') || '{}'); if (v.seg) Object.assign(segState, v.seg); return v; } catch (e) { return {}; } }
+document.addEventListener('change', e => { if (e.target.closest('main')) saveUI(); });
+document.addEventListener('click', e => { if (e.target.closest('.seg')) setTimeout(saveUI, 0); });
 function renderAll() {
   calcQT();
   fillPlanStart(); fillFabSelects();
@@ -1677,7 +1684,10 @@ function renderAll() {
   const d = await IDB.get('state');
   if (d) { S = d; S.set = Object.assign(defSettings(), d.set || {}); S.manual ||= {}; S.fabPlan ||= {}; migrate(); }
   if (!IDB.db) msg('#dashWarn', 'المتصفح مش سامح بالحفظ، الداتا هتضيع لما تقفل الصفحة. خد نسخة احتياطية.', 'err');
-  refreshItems(); renderAll();
+  refreshItems();
+  const ui = loadUI(); showTab((location.hash || '').slice(1) || 'dash'); renderAll();
+  let again = false; UI_SEL.concat(['#planOnlyShort']).forEach(id => { const el = $(id); if (!el || ui[id] == null) return; if (el.type === 'checkbox') el.checked = ui[id]; else if ([...(el.options || [])].some(o => o.value === String(ui[id])) || el.tagName === 'INPUT') el.value = ui[id]; again = true; });
+  if (again) renderAll();
 })();
 </script>
 </body></html>
