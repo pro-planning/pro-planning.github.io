@@ -550,9 +550,9 @@ function importSales(sheet) {
     const name = c.name >= 0 ? row[c.name] : ''; const unit = c.unit >= 0 ? String(row[c.unit] ?? '').trim() : '';
     if (isExcluded(code, name)) { st.excl++; continue; }
     const qty = num(row[c.qty]); if (!qty) { st.zero++; continue; }
-    let y = 0, q = 0, dt = null;
-    if (c.date >= 0) { dt = parseDate(row[c.date]); if (dt) { y = dt.y; q = Math.ceil(dt.m / 3); } }
-    if (!q && c.month >= 0) { const mo = parseMonth(row[c.month]); if (mo) q = Math.ceil(mo / 3); }
+    let y = 0, q = 0, dt = null, mo = 0;
+    if (c.date >= 0) { dt = parseDate(row[c.date]); if (dt) { y = dt.y; mo = dt.m; q = Math.ceil(dt.m / 3); } }
+    if (!q && c.month >= 0) { mo = parseMonth(row[c.month]); if (mo) q = Math.ceil(mo / 3); }
     if (!q && c.quarter >= 0) q = parseQuarter(row[c.quarter]);
     if (!y && c.year >= 0) y = parseInt(row[c.year]) || 0;
     if (!y) y = fixedYear;
@@ -560,7 +560,7 @@ function importSales(sheet) {
     const key = keyOf(code, name, unit);
     const Y = byYear[y] || (byYear[y] = {items: {}, rows: 0, maxDate: ''});
     const it = Y.items[key] || (Y.items[key] = {q: [0, 0, 0, 0], ch: {}});
-    it.q[q - 1] += qty; const ch = channelOf(wh); (it.ch[ch] || (it.ch[ch] = [0, 0, 0, 0]))[q - 1] += qty;
+    it.q[q - 1] += qty; if (mo) { it.m = it.m || Array(12).fill(0); it.m[mo - 1] += qty; } const ch = channelOf(wh); (it.ch[ch] || (it.ch[ch] = [0, 0, 0, 0]))[q - 1] += qty;
     Y.rows++; st.rows++;
     if (dt) { const s = `${dt.y}-${String(dt.m).padStart(2, '0')}-${String(dt.d).padStart(2, '0')}`; if (s > Y.maxDate) Y.maxDate = s; }
     pending.push([key, code, name, unit]);
@@ -571,7 +571,7 @@ function importSales(sheet) {
   if (over.length && !confirm(`السنين دي مرفوعة قبل كده وهتتبدل: ${over.join('، ')}. أكمل؟`)) return;
   for (const [key, code, name, unit] of pending) touchItem(key, code, name, unit, 'sales');
   const at = new Date().toISOString();
-  for (const y of yrs) { for (const it of Object.values(byYear[y].items)) { it.q = it.q.map(r3); for (const k in it.ch) it.ch[k] = it.ch[k].map(r3); } S.sales[y] = {file: salesWB._name, at, ...byYear[y]}; }
+  for (const y of yrs) { for (const it of Object.values(byYear[y].items)) { it.q = it.q.map(r3); if (it.m) it.m = it.m.map(r3); for (const k in it.ch) it.ch[k] = it.ch[k].map(r3); } S.sales[y] = {file: salesWB._name, at, ...byYear[y]}; }
   refreshItems(); save();
   msg('#salesMsg', `اتسجل ${st.rows.toLocaleString()} سطر بيع في ${yrs.join('، ')}، لـ ${new Set(pending.map(p => p[0])).size.toLocaleString()} كود موحد.` +
     `<br>اتشال: ${st.skipWh} سطر مخزن مستبعد، ${st.excl} صنف مستبعد (زي ادلاست)، ${st.zero} كمية صفر، ${st.noDate} من غير تاريخ، ${st.noCode} من غير كود.`, 'ok');
@@ -961,13 +961,13 @@ function famAttrs(it) {
   const type = /عماني|عمانى/.test(m) ? 'عماني' : /مغربي|مغربى/.test(m) ? 'مغربي' : /كويتي|كويتى/.test(m) ? 'كويتي' : /اماراتي|اماراتى|إماراتي/.test(m) ? 'اماراتي' : /ثوب/.test(m) ? 'ثوب' : /مودرن/.test(m) ? 'مودرن' : '';
   const sleeve = /3\/4/.test(m) ? '3/4 كم' : /نص|نصف/.test(m) ? 'نص كم' : /كم/.test(m) ? 'كم طويل' : '';
   const emb = it.kind === 'raw' && !m ? '' : /مطرز|مطعم/.test(m) ? 'مطرز' : 'عادي';
-  return {type, brand: it.brand ? 'ماركة ' + it.brand : '', sleeve, emb, color: it.color || ''};
+  return {type, brand: it.brand ? (it.brand.replace(/^(اكاف|إكاف)\s+/, '') || it.brand) : '', sleeve, emb, color: it.color || ''};
 }
 let FAMVAR = {};
 function calcFamVar() {
   const V = {};
   for (const it of Object.values(S.items)) { if (!it.fabC) continue; const a = famAttrs(it); const v = V[it.fabC] || (V[it.fabC] = {type: new Set(), brand: new Set(), sleeve: new Set(), emb: new Set(), color: new Set()}); for (const [k] of FAM_ATTRS) v[k].add(a[k]); }
-  FAMVAR = {}; for (const [f, v] of Object.entries(V)) FAMVAR[f] = Object.fromEntries(FAM_ATTRS.map(([k]) => [k, v[k].size > 1]));
+  FAMVAR = {}; for (const [f, v] of Object.entries(V)) FAMVAR[f] = Object.fromEntries(FAM_ATTRS.map(([k]) => [k, k === 'type' ? [...v[k]].some(Boolean) : v[k].size > 1]));
 }
 function famUse(fabC, k) { const r = ((S.set.famRules || {})[fabC] || {})[k]; if (r === '1') return true; if (r === '0') return false; if (k === 'brand') return false; return !!(FAMVAR[fabC] || {})[k]; }
 function famProduct(it) { if (!it.fabC) return it.name || it.u; const a = famAttrs(it); return FAM_ATTRS.filter(([k]) => famUse(it.fabC, k) && a[k]).map(([k]) => a[k]).join(' '); }
@@ -977,6 +977,18 @@ function famKey(it) {
 }
 
 
+
+function forecastMonth(key, y, m, seg) { // m: 1..12
+  const qi = y * 4 + Math.ceil(m / 3) - 1; const W = S.set.weights; let sw = 0, sv = 0, k = 0;
+  for (const yr of yearsDesc()) {
+    if (yr >= y || k >= W.length) continue; if (!QT[yr] || !QT[yr][Math.ceil(m / 3) - 1]) continue;
+    const it = S.sales[yr].items[key]; let v = 0;
+    if (it) { if (it.m) v = it.m[m - 1]; else v = it.q[Math.ceil(m / 3) - 1] / 3; }
+    sv += W[k] * v; sw += W[k]; k++;
+  }
+  return sw ? Math.max(0, sv / sw * (1 + (S.set.growth[seg] || 0) / 100)) : 0;
+}
+const AR_M = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 /* ================= خطة المبيعات مقابل التوقع ================= */
 let spWB = null;
 $('#spFile').addEventListener('change', async e => {
@@ -988,10 +1000,18 @@ function spTargets() {
   const cur = qIdx(today()); const y0 = Math.floor(cur / 4);
   const qs = Array.from({length: 8}, (_, i) => cur + i).map(i => [String(i), qLabel(i)]);
   const ys = [y0, y0 + 1, y0 + 2].map(y => ['Y' + y, 'سنة ' + y + ' كلها']);
-  return [['', '— مش مستخدم —'], ...qs, ...ys];
+  const t = today(); const ms = Array.from({length: 24}, (_, i) => new Date(t.getFullYear(), t.getMonth() + i, 1)).map(d => ['M' + iso(d).slice(0, 7), AR_M[d.getMonth()] + ' ' + d.getFullYear()]);
+  return [['', '— مش مستخدم —'], ...ms, ...qs, ...ys];
 }
-function guessTarget(h) {
+function guessTarget(h, raw) {
+  if (raw instanceof Date && !isNaN(raw)) return 'M' + iso(raw).slice(0, 7);
+  if (typeof raw === 'number' && raw > 40000 && raw < 80000) { const p = XLSX.SSF.parse_date_code(raw); if (p) return `M${p.y}-${String(p.m).padStart(2, '0')}`; }
   const s = String(h || ''); const cur = qIdx(today()); const y0 = Math.floor(cur / 4);
+  const EN = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  let mm = 0; for (const [n, i] of Object.entries(AR_MONTHS)) if (s.includes(n)) mm = i; EN.forEach((n, i) => { if (s.toLowerCase().includes(n)) mm = i + 1; });
+  let ym = s.match(/(20\d\d)[-\/.](\d{1,2})(?!\d)/) || s.match(/(?:^|\D)(\d{1,2})[-\/.](20\d\d)/);
+  if (ym) { const a = +ym[1], b = +ym[2]; const yy = a > 1900 ? a : b, m2 = a > 1900 ? b : a; if (m2 >= 1 && m2 <= 12) return `M${yy}-${String(m2).padStart(2, '0')}`; }
+  if (mm) { const yy = (s.match(/20\d\d/) || [])[0]; const t = today(); const y = yy ? +yy : (mm >= t.getMonth() + 1 ? t.getFullYear() : t.getFullYear() + 1); return `M${y}-${String(mm).padStart(2, '0')}`; }
   let m = s.match(/(?:Q|ق|ربع)\s*([1-4]).*?(20\d\d)/i) || s.match(/(20\d\d).*?(?:Q|ق|ربع)\s*([1-4])/i);
   if (m) { const q = /^20/.test(m[1]) ? +m[2] : +m[1]; const y = /^20/.test(m[1]) ? +m[1] : +m[2]; return String(y * 4 + q - 1); }
   const ar = {'الاول': 1, 'الأول': 1, 'التاني': 2, 'الثاني': 2, 'التالت': 3, 'الثالث': 3, 'الرابع': 4};
@@ -1000,15 +1020,15 @@ function guessTarget(h) {
   return '';
 }
 function renderSpMap(sheet) {
-  const rows = sheetRows(spWB, sheet); const hr = findHeader(rows); const H = (rows[hr] || []).map(x => x == null ? '' : String(x).trim());
+  const rows = sheetRows(spWB, sheet); const hr = findHeader(rows); const HR = rows[hr] || []; const H = HR.map(x => x == null ? '' : x instanceof Date ? AR_M[x.getMonth()] + ' ' + x.getFullYear() : String(x).trim());
   const code = guessCol(H, [/الكود\s*الموحد/, /^كود\s*الصنف$/, /كود/, /^الكود$/]); const name = guessCol(H, [/اسم\s*الصنف|الصنف|الوصف/]);
   const numCols = H.map((h, i) => i).filter(i => i !== code && rows.slice(hr + 1, hr + 80).some(r => r && typeof r[i] === 'number'));
   const T = spTargets();
   $('#spMap').innerHTML = `<div class="row"><label class="f">الشيت<select id="spSheet">${spWB.SheetNames.map(s => `<option ${s === sheet ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
     <label class="f">كود الصنف *${colSelect('sp_code', H, code, 1)}</label><label class="f">اسم الصنف${colSelect('sp_name', H, name)}</label></div>
     <h3>أعمدة الكميات: كل عمود يخص إيه؟</h3>
-    <div class="map">${numCols.map(i => `<label class="f">${esc(H[i] || 'عمود ' + (i + 1))}<select data-spc="${i}">${T.map(([v, l]) => `<option value="${v}" ${guessTarget(H[i]) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('') || '<span class="muted">مالقيتش أعمدة أرقام</span>'}</div>
-    <p class="muted">لو العمود كمية سنة كاملة، اختار "سنة … كلها" وهتتقارن بمجموع توقع الأربع أرباع.</p>
+    <div class="map">${numCols.map(i => `<label class="f">${esc(H[i] || 'عمود ' + (i + 1))}<select data-spc="${i}">${T.map(([v, l]) => `<option value="${v}" ${guessTarget(H[i], HR[i]) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('') || '<span class="muted">مالقيتش أعمدة أرقام</span>'}</div>
+    <p class="muted">العمود ممكن يبقى شهر أو ربع أو سنة كاملة. الشهر بيتقارن بتوقعنا للشهر ده (من المبيعات الشهرية لو التاريخ موجود في ملف المبيعات)، والسنة بمجموع الأربع أرباع.</p>
     <button class="p" id="spGo">استيراد الخطة</button>`;
   $('#spSheet').onchange = e => renderSpMap(e.target.value);
   $('#spGo').onclick = () => {
@@ -1029,19 +1049,21 @@ function renderSpMap(sheet) {
     renderSp();
   };
 }
-function targetQs(t) { if (t[0] === 'Y') { const y = +t.slice(1); return [y * 4, y * 4 + 1, y * 4 + 2, y * 4 + 3]; } return [+t]; }
-const targetLabel = t => t[0] === 'Y' ? 'سنة ' + t.slice(1) : qLabel(+t);
+function targetQs(t) { if (t[0] === 'Y') { const y = +t.slice(1); return [y * 4, y * 4 + 1, y * 4 + 2, y * 4 + 3]; } if (t[0] === 'M') { const [y, m] = t.slice(1).split('-').map(Number); return [y * 4 + Math.ceil(m / 3) - 1]; } return [+t]; }
+const targetLabel = t => t[0] === 'Y' ? 'سنة ' + t.slice(1) : t[0] === 'M' ? (([y, m]) => AR_M[m - 1] + ' ' + y)(t.slice(1).split('-').map(Number)) : qLabel(+t);
+function fcTarget(it, t) { if (t[0] === 'M') { const [y, m] = t.slice(1).split('-').map(Number); return forecastMonth(it.u, y, m, it.seg); } return targetQs(t).reduce((a, qi) => a + forecast(it.u, qi, it.seg), 0); }
+const targetOrder = t => t[0] === 'M' ? (([y, m]) => y * 12 + m - 1)(t.slice(1).split('-').map(Number)) * 10 : t[0] === 'Y' ? (+t.slice(1) * 12 + 11) * 10 + 9 : (Math.floor(+t / 4) * 12 + (+t % 4) * 3 + 2) * 10 + 5;
 let lastSp = null;
 function renderSp() {
   const SPn = S.salesPlan;
   if (!SPn) { $('#spInfo').innerHTML = '<div class="msg inf">لسه مفيش خطة مبيعات مرفوعة.</div>'; $('#spTable').innerHTML = ''; return; }
   calcQT(); const thr = num($('#spThr').value) || 20; const g = $('#spGroup').value, flt = $('#spFilter').value, q = $('#spQ').value.trim();
-  const TG = SPn.targets.slice().sort((a, b) => targetQs(a)[0] - targetQs(b)[0]);
+  const TG = SPn.targets.slice().sort((a, b) => targetOrder(a) - targetOrder(b));
   let list = itemsOfSeg(segState.sp); if (q) list = list.filter(it => [it.u, it.name].some(x => String(x || '').includes(q)));
   const R = [];
   for (const it of list) {
     const pl = SPn.items[it.u] || {}; const fc = {}, pv = {}; let any = false;
-    for (const t of TG) { fc[t] = targetQs(t).reduce((a, qi) => a + forecast(it.u, qi, it.seg), 0); pv[t] = pl[t] || 0; if (fc[t] > 0.0001 || pv[t]) any = true; }
+    for (const t of TG) { fc[t] = fcTarget(it, t); pv[t] = pl[t] || 0; if (fc[t] > 0.0001 || pv[t]) any = true; }
     if (!any) continue;
     R.push({it, fc, pv, stock: stockOf(it.u) + ((S.manual[it.u] || {}).up || 0) + ((S.manual[it.u] || {}).inc || 0)});
   }
@@ -1089,6 +1111,7 @@ function demandFor(it, P, mode) {
   if (mode === 'fc') return fc;
   const pl = (S.salesPlan && S.salesPlan.items[it.u]) || {};
   const D = P.qs.map(qi => pl[String(qi)] || 0);
+  for (const [t, v] of Object.entries(pl)) { if (t[0] !== 'M' || !v) continue; const i = P.qs.indexOf(targetQs(t)[0]); if (i >= 0) D[i] += v; }
   for (const [t, v] of Object.entries(pl)) {
     if (t[0] !== 'Y' || !v) continue; const y = +t.slice(1); const all = [0, 1, 2, 3].map(q => y * 4 + q);
     const shape = all.map(qi => forecast(it.u, qi, it.seg)); const ss = shape.reduce((a, b) => a + b, 0);
