@@ -160,6 +160,8 @@ td select{padding:4px 6px;font-size:12.5px}
 /* ================= dashboard ================= */
 .dbgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(520px,1fr));gap:16px}
 .dbgrid .card{margin-bottom:0}
+.dbgrid .card.wide{grid-column:1/-1}
+.cv.tall{height:420px}
 .cv{position:relative;height:300px}
 
 /* ================= responsive & a11y ================= */
@@ -292,6 +294,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   </div>
   <div class="dbgrid">
     <div class="card"><div class="row" style="justify-content:space-between"><h2>المبيعات بالشهر — مقارنة السنين</h2><div class="seg" id="dbCal"><button data-c="h" class="on">هجري</button><button data-c="g">ميلادي</button></div></div><div class="cv"><canvas id="chSales"></canvas></div></div>
+    <div class="card wide"><div class="row" style="justify-content:space-between"><h2>مبيعات الجلابية بالشهر حسب الخامة</h2><div class="row"><select id="dbFabY"></select><div class="seg" id="dbFabCal"><button data-c="h">هجري</button><button data-c="g" class="on">ميلادي</button></div></div></div><div class="cv tall"><canvas id="chFabM"></canvas></div><p class="muted" id="dbFabNote" style="margin:8px 0 0"></p></div>
     <div class="card"><h2>التوقع والعجز بالربع</h2><div class="cv"><canvas id="chQ"></canvas></div></div>
     <div class="card"><h2>أكبر 10 منتجات عجزًا</h2><div class="cv"><canvas id="chTopFam"></canvas></div></div>
     <div class="card"><h2>العجز حسب الخامة</h2><div class="cv"><canvas id="chFab"></canvas></div></div>
@@ -2106,6 +2109,57 @@ function mkChart(id, cfg) {
   for (const d of cfg.data.datasets) { if (cfg.type === 'bar') Object.assign(d, {borderRadius: 4, borderSkipped: 'start', maxBarThickness: 34}); if (cfg.type === 'line') Object.assign(d, {borderWidth: 2, pointRadius: 3, tension: 0.25, fill: false}); }
   CH[id] = new Chart(el, cfg);
 }
+let dbFabCal = 'g', dbFabY = null;
+function renderFabMonths() {
+  const items = itemsOfSeg('jal'); const hij = dbFabCal === 'h' && useHijri(); const by = {};
+  const fabName = it => it.fabC ? (it.fab || it.fabC) : 'من غير خامة';
+  for (const it of items) {
+    const k = fabName(it);
+    if (hij) { const t = HI[it.u]; if (!t) continue; for (const [ym, v] of Object.entries(t)) { const y = ym.slice(0, 4), m = +ym.slice(5) - 1; const Y = by[y] || (by[y] = {}); (Y[k] || (Y[k] = Array(12).fill(0)))[m] += v; } }
+    else for (const y of Object.keys(S.sales)) { const x = S.sales[y].items[it.u]; if (!x) continue; const Y = by[y] || (by[y] = {}); const A = Y[k] || (Y[k] = Array(12).fill(0)); for (let m = 0; m < 12; m++) A[m] += x.m ? x.m[m] : x.q[Math.floor(m / 3)] / 3; }
+  }
+  const years = Object.keys(by).sort(); const sel = $('#dbFabY'); const suf = hij ? 'هـ' : '';
+  if (years.length < 1) { sel.innerHTML = ''; mkChart('chFabM', {type: 'bar', data: {labels: [], datasets: []}}); $('#dbFabNote').textContent = 'مفيش مبيعات جلابية.'; return; }
+  const pairs = years.slice(1).map((y, i) => years[i] + '|' + y); if (!pairs.length) pairs.push(years[0] + '|' + years[0]);
+  if (!pairs.includes(dbFabY)) dbFabY = pairs[pairs.length - 1];
+  sel.innerHTML = pairs.slice().reverse().map(p => { const [a1, b1] = p.split('|'); return `<option value="${p}" ${p === dbFabY ? 'selected' : ''}>${a1}${suf} مقابل ${b1}${suf}</option>`; }).join('');
+  const YS = [...new Set(dbFabY.split('|'))];
+  const ok = (y, m) => hij ? hmOK(y + '-' + String(m + 1).padStart(2, '0')) : true;
+  const sumF = {}; for (const y of YS) for (const [k, A] of Object.entries(by[y] || {})) sumF[k] = (sumF[k] || 0) + A.reduce((s, v, m) => s + (ok(y, m) ? v : 0), 0);
+  const order = Object.entries(sumF).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const TOPN = 8; const top = order.slice(0, TOPN); const rest = order.slice(TOPN);
+  const surf = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() || '#fff';
+  const ser = (y, k) => Array.from({length: 12}, (_, m) => ok(y, m) ? r3(Math.max(0, ((by[y] || {})[k] || [])[m] || 0)) : null);
+  const ds = [];
+  YS.forEach((y, yi) => {
+    const old = YS.length > 1 && yi === 0;
+    top.forEach((k, i) => ds.push({label: k, fab: k, yr: y, stack: y, data: ser(y, k), backgroundColor: PAL[i] + (old ? '8c' : '')}));
+    if (rest.length) ds.push({label: `خامات تانية (${rest.length})`, fab: '_rest', yr: y, stack: y, data: Array.from({length: 12}, (_, m) => ok(y, m) ? r3(rest.reduce((s, k) => s + Math.max(0, ((by[y] || {})[k] || [])[m] || 0), 0)) : null), backgroundColor: '#9aa3ae' + (old ? '8c' : '')});
+  });
+  ds.forEach(d => Object.assign(d, {borderColor: surf, borderWidth: {top: 2}, borderRadius: 0, borderSkipped: false, maxBarThickness: 30, categoryPercentage: 0.78, barPercentage: 0.92}));
+  const totals = {}; YS.forEach(y => totals[y] = Array.from({length: 12}, (_, m) => ok(y, m) ? Object.values(by[y] || {}).reduce((s, A) => s + (A[m] || 0), 0) : null)); // الصافي بعد المرتجعات زي باقي الصفحات
+  const font = getComputedStyle(document.body).fontFamily, ink = getComputedStyle(document.documentElement).getPropertyValue('--ink2').trim() || '#444', mut = getComputedStyle(document.documentElement).getPropertyValue('--m').trim() || '#888';
+  mkChart('chFabM', {type: 'bar', data: {labels: hij ? HMN : AR_M, datasets: ds},
+    options: {interaction: {mode: 'nearest', axis: 'x', intersect: false},
+      scales: {x: {stacked: true, grid: {display: false}, ticks: {padding: 18}}, y: {stacked: true, min: 0, grid: {color: GRIDC()}, border: {display: false}, ticks: {callback: v => fmt(v)}}},
+      layout: {padding: {top: 22}},
+      plugins: {legend: {display: true, position: 'top', labels: {boxWidth: 12, filter: (li, d) => d.datasets[li.datasetIndex].yr === YS[YS.length - 1]}, onClick: (e, li, lg) => { const ch = lg.chart; const f = ch.data.datasets[li.datasetIndex].fab; const hide = ch.isDatasetVisible(li.datasetIndex); ch.data.datasets.forEach((d, i) => { if (d.fab === f) ch.setDatasetVisibility(i, !hide); }); ch.update(); }},
+        tooltip: {rtl: true, mode: 'nearest', intersect: true, itemSort: (a, b) => b.parsed.y - a.parsed.y,
+          callbacks: {title: cs => cs.length ? `${cs[0].label} ${cs[0].dataset.yr}${suf}` : '', label: c => `${c.dataset.label}: ${fmt(c.parsed.y)}`, footer: cs => cs.length ? `إجمالي الشهر: ${fmt(totals[cs[0].dataset.yr][cs[0].dataIndex])}` : ''}}}},
+    plugins: [{id: 'tot', afterDatasetsDraw(ch) { const ctx = ch.ctx; ctx.save(); ctx.textAlign = 'center'; const base = ch.scales.y.getPixelForValue(0);
+      YS.forEach(y => { const idx = ch.data.datasets.map((d, i) => d.yr === y ? i : -1).filter(i => i >= 0);
+        for (let m = 0; m < 12; m++) { if (totals[y][m] == null) continue; let topY = Infinity, x = null;
+          idx.forEach(i => { const el = ch.getDatasetMeta(i).data[m]; if (!el) return; x = el.x; if (ch.isDatasetVisible(i) && ch.data.datasets[i].data[m]) topY = Math.min(topY, el.y); });
+          if (x == null) continue;
+          if (topY < Infinity) { ctx.font = '600 10.5px ' + font; ctx.fillStyle = ink; ctx.fillText(fmt(Math.round(totals[y][m])), x, topY - 6); }
+          ctx.font = '10px ' + font; ctx.fillStyle = mut; ctx.fillText(hij ? y : "'" + y.slice(2), x, base + 13); } });
+      ctx.restore(); }}]});
+  const sum = y => totals[y].reduce((s, v) => s + (v || 0), 0);
+  const miss = hij ? YS.flatMap(y => Array.from({length: 12}, (_, m) => m).filter(m => !ok(y, m)).map(m => HMN[m] + ' ' + y)) : [];
+  $('#dbFabNote').textContent = `الجلابية بس. كل شهر فيه عمودين جنب بعض: ${YS.join(' و')}${suf}${YS.length > 1 ? ' (الأقدم لونه أفتح)' : ''}. ${YS.map(y => `إجمالي ${y}${suf}: ${fmt(Math.round(sum(y)))}`).join('، ')}. أكبر ${top.length} خامات ليها لون، والباقي "خامات تانية" بالرمادي. اضغط اسم خامة عشان تخفيها.` + (miss.length ? ` شهور مبيعاتها مش كاملة ومش ظاهرة: ${miss.join('، ')}.` : '');
+}
+$('#dbFabY').onchange = e => { dbFabY = e.target.value; renderFabMonths(); };
+$('#dbFabCal').onclick = e => { const b = e.target.closest('button'); if (!b) return; dbFabCal = b.dataset.c; $$('#dbFabCal button').forEach(x => x.classList.toggle('on', x === b)); dbFabY = null; renderFabMonths(); };
 function renderDb() {
   calcQT(); const P = planParams(); const seg = segState.db; const items = itemsOfSeg(seg);
   $('#dbPeriod').textContent = `الفترة: ${qShort(P.start)} → ${qShort(P.qs[P.qs.length - 1])} (من تبويب "التوقع والعجز")`;
@@ -2134,6 +2188,8 @@ function renderDb() {
     const M = {}; for (const y of ys.slice(-4)) { M[y] = Array(12).fill(0); for (const it of items) { const x = S.sales[y].items[it.u]; if (!x) continue; for (let m = 0; m < 12; m++) M[y][m] += x.m ? x.m[m] : x.q[Math.floor(m / 3)] / 3; } }
     mkChart('chSales', {type: 'line', data: {labels: AR_M, datasets: Object.keys(M).map((y, i) => ({label: y, data: M[y].map(r3), borderColor: PAL[i], backgroundColor: PAL[i]}))}});
   }
+  // 1ب) المبيعات بالشهر حسب الخامة (عمود متقسم)
+  renderFabMonths();
   // 2) التوقع والعجز بالربع
   mkChart('chQ', {type: 'bar', data: {labels: P.qs.map(qShort), datasets: [
     {label: 'التوقع', data: P.qs.map((_, i) => r3(R.reduce((a, r) => a + r.F[i], 0))), backgroundColor: PAL[0]},
