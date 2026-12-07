@@ -141,6 +141,10 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bl) 55%,transparent)}
 td.n{text-align:left;direction:ltr;font-variant-numeric:tabular-nums}
 td.code{direction:ltr;text-align:left;font-family:Consolas,monospace;font-size:12px;color:var(--ink2)}
 td.short{color:var(--r);font-weight:600}
+th.need{background:color-mix(in srgb,var(--o) 30%,var(--surface2));color:var(--ink)}
+td.need{background:color-mix(in srgb,var(--o) 13%,transparent);font-weight:700}
+td.n.need{color:var(--r)}
+td.need small{display:block;min-width:230px;max-width:300px;white-space:normal;font-weight:400;margin-top:3px;line-height:1.7}
 tr.tot td{background:var(--bl);font-weight:700;color:var(--bd)}
 tr.fam td{cursor:pointer;background:color-mix(in srgb,var(--surface2) 70%,var(--surface));font-weight:500}
 tr.fam:hover td{background:var(--bl)}
@@ -1724,14 +1728,24 @@ function renderFab() {
     else if (whArr) st = whArr <= ready ? `<span class="tag g">يلحق ${qLabel(P.qs[g.first])}</span>` : `<span class="tag r">مش هيلحق ${qLabel(P.qs[g.first])}${covers.length ? ' — يلحق من ' + qLabel(covers[0]) : ''}</span>`;
     else if (orderBy < T) st = `<span class="tag r">متأخر — لو اتطلب النهارده يوصل المستودع ${dmy(addDays(T, rd.tot))}</span>`;
     else { const d = Math.round((orderBy - T) / DAY); st = `<span class="tag ${d <= 30 ? 'o' : 'b'}">اطلب خلال ${d} يوم</span>`; }
-    return {g, r, rd, fp, fa, fin, ready, orderBy, fabBy, whArr, covers, st};
+    const need = Math.max(0, g.tot + g.preShort - fin); let needOrd = null, needQ = -1;
+    if (need > 0.0001) { // أول ربع الخام اللي جاي مش هيغطيه
+      const lots = ((FABIN[g.fabC] || {}).rows || []).map(x => ({at: x.date ? addDays(parseISO(x.date), rd.post) : null, q: +x.qty || 0}));
+      for (let i = 0; i < P.qs.length; i++) {
+        const rdy = addDays(qStart(P.qs[i]), -(+S.set.buffer || 0)); let want = g.SH[i] + (i === 0 ? g.preShort : 0);
+        for (const l of lots) { if (want <= 0.0001) break; if (l.q > 0 && (!l.at || l.at <= rdy)) { const t = Math.min(l.q, want); l.q -= t; want -= t; } }
+        if (want > 0.0001) { needQ = i; needOrd = addDays(rdy, -rd.tot); break; }
+      }
+      if (needQ < 0) { needQ = P.qs.length - 1; needOrd = addDays(addDays(qStart(P.qs[needQ]), -(+S.set.buffer || 0)), -rd.tot); }
+    }
+    return {g, r, rd, fp, fa, fin, ready, orderBy, fabBy, whArr, covers, st, need, needOrd, needQ};
   });
   lastFab = {P, out};
   $('#fabInfo').innerHTML = `الخطة من ${qLabel(P.start)} لـ ${qLabel(P.qs[P.qs.length - 1])}. الياردات = العجز × الاستهلاك (الأصناف بالقطعة بتتقسم على 12).`;
-  const head = ['الخامة', 'أصناف', 'الوحدات', ...P.qs.map(qi => [`عجز ${qLabel(qi)}`, 'sh']), ['إجمالي العجز', 'sh'], 'خام جاي (درزن)', ['لسه محتاج خام (درزن)', 'sh'], 'ياردات مطلوبة', 'المسار', 'آخر ميعاد طلب', 'الخام لازم يوصل المصنع قبل', 'تاريخ وصول الخام (لو معروف)', 'يوصل المستودع', 'الحالة'];
+  const head = ['الخامة', 'أصناف', 'الوحدات', ...P.qs.map(qi => [`عجز ${qLabel(qi)}`, 'sh']), ['إجمالي العجز', 'sh'], 'خام جاي (درزن)', ['لسه محتاج خام (درزن)', 'need'], ['اطلبه قبل', 'need'], 'ياردات مطلوبة', 'المسار', 'آخر ميعاد طلب', 'الخام لازم يوصل المصنع قبل', 'تاريخ وصول الخام (لو معروف)', 'يوصل المستودع', 'الحالة'];
   const routeOpts = id => S.set.routes.map(r => `<option value="${r.id}" ${r.id === id ? 'selected' : ''}>${esc(r.name)} (${routeDays(r).tot} يوم)</option>`).join('');
-  $('#fabTable').innerHTML = out.length ? tableHTML(head, out.map(({g, r, fp, fa, fin, orderBy, fabBy, whArr, st}) => `<tr><td><b>${esc(g.fabC)}</b> ${esc(g.fab)}</td><td class="n">${g.n}</td><td>${Object.keys(g.units).join('، ')}</td>
-    ${g.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}<td class="n short">${fmt(g.tot)}</td><td class="n">${fmt(fin)}</td><td class="n short">${fmt(Math.max(0, g.tot + g.preShort - fin))}</td>
+  $('#fabTable').innerHTML = out.length ? tableHTML(head, out.map(({g, r, rd, fp, fa, fin, orderBy, fabBy, whArr, st, need, needOrd, needQ}) => `<tr><td><b>${esc(g.fabC)}</b> ${esc(g.fab)}</td><td class="n">${g.n}</td><td>${Object.keys(g.units).join('، ')}</td>
+    ${g.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}<td class="n short">${fmt(g.tot)}</td><td class="n">${fmt(fin)}</td><td class="n need">${fmt(need)}</td><td class="need">${needOrd ? `${dmy(needOrd)}<br><small>${needOrd < T ? `<span class="tag r">فات ميعاده — اطلب فورًا</span> ${(q => q ? 'لو اتطلب النهارده يلحق من ' + qLabel(q) + '. ده كان ميعاده' : 'لو اتطلب النهارده مش هيلحق أي ربع في الخطة. ده كان ميعاده')(P.qs.find(qi => addDays(qStart(qi), -(+S.set.buffer || 0)) >= addDays(T, rd.tot)))}` : `<span class="tag ${needOrd - T <= 30 * DAY ? 'o' : 'b'}">باقي ${Math.round((needOrd - T) / DAY)} يوم</span>`} عشان ${qLabel(P.qs[needQ])}</small>` : '-'}</td>
     <td class="n">${fmt(g.yards)}${g.noCons ? ` <span class="tag o">${g.noCons} صنف من غير استهلاك</span>` : ''}</td>
     <td><select data-fab="${esc(g.fabC)}" data-f="route">${routeOpts(r.id)}</select></td>
     <td>${orderBy ? dmy(orderBy) : '-'}</td><td>${fabBy ? dmy(fabBy) : '-'}</td>
@@ -1745,8 +1759,8 @@ $('#fabTable').addEventListener('change', e => {
 });
 $('#fabExport').onclick = () => {
   if (!lastFab) return; const {P, out} = lastFab;
-  const aoa = [['كود الخامة', 'الخامة', 'أصناف', ...P.qs.map(qi => `عجز ${qLabel(qi)}`), 'إجمالي العجز', 'ياردات مطلوبة', 'أصناف من غير استهلاك', 'المسار', 'مدة المسار (يوم)', 'آخر ميعاد طلب', 'الخام يوصل المصنع قبل', 'تاريخ وصول الخام', 'يوصل المستودع'],
-    ...out.map(({g, r, rd, fp, orderBy, fabBy, whArr}) => [g.fabC, g.fab, g.n, ...g.SH.map(r3), r3(g.tot), r3(g.yards), g.noCons, r.name, rd.tot, orderBy ? dmy(orderBy) : '', fabBy ? dmy(fabBy) : '', fp.arrival ? dmy(parseISO(fp.arrival)) : '', whArr ? dmy(whArr) : ''])];
+  const aoa = [['كود الخامة', 'الخامة', 'أصناف', ...P.qs.map(qi => `عجز ${qLabel(qi)}`), 'إجمالي العجز', 'خام جاي (درزن)', 'لسه محتاج خام (درزن)', 'اطلبه قبل', 'عشان ربع', 'ياردات مطلوبة', 'أصناف من غير استهلاك', 'المسار', 'مدة المسار (يوم)', 'آخر ميعاد طلب', 'الخام يوصل المصنع قبل', 'تاريخ وصول الخام', 'يوصل المستودع'],
+    ...out.map(({g, r, rd, fp, orderBy, fabBy, whArr, fin, need, needOrd, needQ}) => [g.fabC, g.fab, g.n, ...g.SH.map(r3), r3(g.tot), r3(fin), r3(need), needOrd ? dmy(needOrd) : '', needQ >= 0 ? qLabel(P.qs[needQ]) : '', r3(g.yards), g.noCons, r.name, rd.tot, orderBy ? dmy(orderBy) : '', fabBy ? dmy(fabBy) : '', fp.arrival ? dmy(parseISO(fp.arrival)) : '', whArr ? dmy(whArr) : ''])];
   download(`الخامات ومواعيد الطلب - ${SEGN[segState.fab]}.xlsx`, aoa, 'الخامات');
 };
 
