@@ -1757,7 +1757,7 @@ $('#fabTable').addEventListener('change', e => {
   save(); renderFab(); renderPlan();
 });
 $('#fabExport').onclick = () => {
-  if (!lastFab) return; const {P, out} = lastFab;
+  if (!lastFab) return; const {P, out} = lastFab; const T = today();
   const aoa = [['كود الخامة', 'الخامة', 'أصناف', ...P.qs.map(qi => `عجز ${qLabel(qi)}`), 'إجمالي العجز', 'خام جاي (درزن)', 'لسه محتاج خام (درزن)', 'اطلبه قبل', 'عشان ربع', 'ياردات مطلوبة', 'أصناف من غير استهلاك', 'المسار', 'مدة المسار (يوم)', 'آخر ميعاد طلب', 'الخام يوصل المصنع قبل', 'تاريخ وصول الخام', 'يوصل المستودع'],
     ...out.map(({g, r, rd, fp, orderBy, fabBy, whArr, fin, need, needOrd, needQ}) => [g.fabC, g.fab, g.n, ...g.SH.map(r3), r3(g.tot), r3(fin), r3(need), needOrd ? dmy(needOrd) : '', needQ >= 0 ? qLabel(P.qs[needQ]) : '', r3(g.yards), g.noCons, r.name, rd.tot, orderBy && orderBy >= T ? dmy(orderBy) : '', fabBy && fabBy >= T ? dmy(fabBy) : '', fp.arrival ? dmy(parseISO(fp.arrival)) : '', whArr ? dmy(whArr) : ''])];
   download(`الخامات ومواعيد الطلب - ${SEGN[segState.fab]}.xlsx`, aoa, 'الخامات');
