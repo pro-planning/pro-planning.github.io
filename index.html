@@ -494,6 +494,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <button class="s" id="addCap">+ سطر</button>
   </div>
 
+  <div class="card"><h2>خامات تصفية</h2>
+    <p class="muted">الخامات اللي مش هتتصنع تاني. مخزونها وتوقع بيعها بيفضلوا ظاهرين عشان تتابع التصريف، بس مفيش عليها عجز ولا أمر إنتاج ولا طلب خام، ومش بتدخل في طاقة المصانع.</p>
+    <div id="sDisc"></div>
+  </div>
+
   <div class="card"><h2>العرض العام لكل خامة</h2>
     <p class="muted">التفاصيل اللي بتفرق في كل خامة في العرض العام (قبل الريشيو). "تلقائي" معناه إن التفصيلة تظهر بس لو أصناف الخامة مختلفة فيها، يعني لو الكتان كله ملون اللون مش هيظهر. غيّر أي حاجة بإيدك لو حابب.</p>
     <div id="sFam"></div>
@@ -577,7 +582,7 @@ function defSettings() {
       {id: 'egy', name: 'خام ← مصنع مصر', factory: 'egy', stages: [{n: 'تجهيز القماش', d: 90, pre: 1}, {n: 'شحن القماش لمصر', d: 30, pre: 1}, {n: 'إنتاج', d: 30, pre: 0}, {n: 'شحن الجاهز لمستودع السعودية', d: 10, pre: 0}]},
       {id: 'rdy', name: 'جاهز (الهند / مصر)', factory: '', stages: [{n: 'تصنيع وتجهيز', d: 60, pre: 1}, {n: 'شحن للسعودية', d: 30, pre: 0}]}
     ],
-    famRules: {}, defRoute: 'ryd', cons: JSON.parse(JSON.stringify(DEF_CONS)),
+    famRules: {}, supAlloc: {}, discontinued: ['68', '69', '73', '26', '70', '35', '75', '76'], defRoute: 'ryd', cons: JSON.parse(JSON.stringify(DEF_CONS)),
     factories: [{id: 'ryd', name: 'مصنع الرياض', lines: 1, off: [5]}, {id: 'egy', name: 'مصنع مصر', lines: 2, off: [5]}],
     capUnit: 'قطعة', caps: JSON.parse(JSON.stringify(DEF_CAPS)), capVer: 1,
     channels: 'تصدير=التصدير\nموقع=الموقع الإلكتروني\nالكترون=الموقع الإلكتروني',
@@ -941,7 +946,7 @@ function thobeStyle(it) {
   return ser.some(x => F.includes(x)) ? 'رسمي' : 'مودرن';
 }
 function stockGroup(it) {
-  if (it.seg === 'jal') return famKey(it);
+  if (it.seg === 'jal') return famKey(it) + (isDisc(it) ? ' (تصفية)' : '');
   if (it.seg === 'thobe') return 'ثوب ' + thobeStyle(it);
   if (it.seg === 'under') return it.fab || 'غير محدد';
   if (it.seg === 'mix') return (it.fab || 'غير محدد') + (it.ratio === 'مشكل بالقطعة' ? ' — بالقطعة' : '');
@@ -1093,6 +1098,18 @@ function calcSupply() {
   }
 }
 const supOf = k => { calcSupply(); return SUP[k] || {up: 0, inc: 0}; };
+const facOfText = t => /رياض/.test(t || '') ? 'ryd' : /مصر/.test(t || '') ? 'egy' : /هند/.test(t || '') ? 'ind' : '';
+function supEgy(i, r) { const v = (S.set.supAlloc || {})[S.supply.at + '#' + i]; if (v != null) return Math.min(r.qty, Math.max(0, +v)); return facOfText(r.fac) === 'egy' ? r.qty : 0; }
+function fabricLots() { // الخام الجاي مقسوم على المصانع
+  const L = {}; if (!S.supply) return L; const T = today();
+  S.supply.rows.forEach((r, i) => {
+    if (r.kind !== 'raw') return; const fabC = fabCodeByName(r.fab); if (!fabC) return;
+    const d = parseISO(r.date) || T; const egy = supEgy(i, r); const rest = r.qty - egy; const f0 = facOfText(r.fac) || (routeOf(fabC).factory || 'ryd');
+    const push = (fid, q) => { if (q > 0.0001) (L[fabC] || (L[fabC] = [])).push({fabC, fid, date: d < T ? T : d, qty: q, left: q, row: i}); };
+    push('egy', egy); push(f0 === 'egy' ? 'ryd' : f0, rest);
+  });
+  return L;
+}
 function availParts(k) { const m = S.manual[k] || {up: 0, inc: 0}; const s2 = supOf(k); return {up: (m.up || 0) + s2.up, inc: (m.inc || 0) + s2.inc}; }
 function fabArr(fabC) {
   const fp = S.fabPlan[fabC] || {}; if (fp.arrival) return {date: fp.arrival, src: 'manual'};
@@ -1100,12 +1117,13 @@ function fabArr(fabC) {
   const T = iso(today()); const ds = x.rows.map(r => r.date).filter(d => d && d >= T).sort();
   return ds.length ? {date: ds[0], src: 'file'} : {date: '', src: ''};
 }
+$('#supInfo').addEventListener('change', e => { const t = e.target; if (t.dataset.alloc == null) return; (S.set.supAlloc || (S.set.supAlloc = {}))[S.supply.at + '#' + t.dataset.alloc] = num(t.value); save(); });
 function renderSupInfo() {
   const el = $('#supInfo'); if (!el) return; calcSupply();
   if (!S.supply) { el.innerHTML = '<p class="muted">لسه ما اترفعش.</p>'; return; }
   const by = k => S.supply.rows.filter(r => r.kind === k).reduce((a, r) => a + r.qty, 0);
   el.innerHTML = `<div class="msg ${SUPUN.length ? 'inf' : 'ok'}">ملف <b>${esc(S.supply.file)}</b>: ${S.supply.rows.length} سطر — خام في الطريق ${fmt(by('raw'))} درزن، تحت الإنتاج ${fmt(by('prod'))}، منتج تام في المصنع ${fmt(by('done'))}.${SUPUN.length ? ` <b>${SUPUN.length} سطر ما اتربطش</b> (تحت).` : ' كل السطور اتربطت.'}</div>` +
-    tableHTML(['الحالة', 'المصنع', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code || r.pre)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش معروفة|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : /جديد/.test(how) ? `<span class="tag o">${esc(how)}</span>` : esc(how)}</td></tr>`));
+    tableHTML(['الحالة', 'المصنع', 'منها لمصر', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => { const i = S.supply.rows.indexOf(r); return `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${r.kind === 'raw' ? `<input type="number" step="any" min="0" max="${r.qty}" data-alloc="${i}" value="${r3(supEgy(i, r))}">` : ''}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code || r.pre)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش معروفة|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : /جديد/.test(how) ? `<span class="tag o">${esc(how)}</span>` : esc(how)}</td></tr>`; })) + '<p class="muted">"منها لمصر" للخام في الطريق: كام درزن من الشحنة دي هيتصنعوا في مصر، والباقي في الرياض. الجدولة بتصنّع كل جزء في مصنعه وبتاريخ وصوله.</p>';
 }
 
 /* ================= التوقع ================= */
@@ -1180,6 +1198,7 @@ function twinKeys(key) {
   for (const g of (S.set.tree.alternates || [])) if (g.includes(f)) for (const o of g) if (o !== f) { const k = key[0] + o + key.slice(3); if (S.items[k]) out.push(k); }
   return out;
 }
+const isDisc = it => (S.set.discontinued || []).includes(it.fabC);
 function planItem(it, P) {
   const seg = it.seg; const qs = P.qs;
   const F = qs.map(qi => forecast(it.u, qi, seg));
@@ -1201,6 +1220,8 @@ function planItem(it, P) {
   const sf = (+S.set.safety || 0) / 100;
   const SH = []; let cum = 0, ordered = 0, first = -1;
   F.forEach((f, i) => { cum += f; const need = cum + sf * f; const sh = Math.max(0, need - avail - ordered); SH.push(sh); ordered += sh; if (sh > 0.0001 && first < 0) first = i; });
+  const disc = isDisc(it);
+  if (disc) { SH.fill(0); first = -1; }
   const totShort = SH.reduce((a, b) => a + b, 0);
   const r = routeOf(it.fabC); const rd = routeDays(r);
   let orderBy = null, late = false, eta = null, ready = null, catches = null;
@@ -1211,7 +1232,7 @@ function planItem(it, P) {
     const arr = parseISO(fabArr(it.fabC).date);
     if (arr) { const whArr = addDays(arr, rd.post); catches = whArr <= ready; eta = whArr; }
   }
-  return {it, F, stock, up: m.up, inc: m.inc, altIn, pre, preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
+  return {it, disc, F, stock, up: m.up, inc: m.inc, altIn, pre, preShort: disc ? 0 : preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
 }
 function itemsOfSeg(seg) { return Object.values(S.items).filter(it => it.seg !== 'excl' && (seg === 'all' || it.seg === seg)); }
 const GROUPS = {
@@ -1384,6 +1405,7 @@ function renderPlan() {
   const tot = {F: P.qs.map(() => 0), SH: P.qs.map(() => 0), stock: 0, up: 0, inc: 0, altIn: 0, pre: 0, totShort: 0};
   rows.forEach(x => { x.F.forEach((v, i) => tot.F[i] += v); x.SH.forEach((v, i) => tot.SH[i] += v); tot.stock += x.stock; tot.up += x.up; tot.inc += x.inc; tot.altIn += x.altIn; tot.pre += x.pre; tot.totShort += x.totShort; });
   const status = x => {
+    if (item && x.it && isDisc(x.it)) return '<span class="tag b">تصفية — مفيش إنتاج</span>';
     if (x.first < 0) return x.preShort > 0 ? '<span class="tag r">عجز قبل بداية الخطة</span>' : '<span class="tag g">مغطّى</span>';
     if (item && x.catches === true) return `<span class="tag g">الخام جاي ويلحق (${dmy(x.eta)})</span>`;
     if (item && x.catches === false) return `<span class="tag r">الخام جاي ومش هيلحق (${dmy(x.eta)})</span>`;
@@ -1765,35 +1787,46 @@ function renderSch() {
   calcQT(); const P = planParams(); const T = today(); const H = 1100;
   const facs = S.set.factories;
   const cap = {}, use = {}; for (const f of facs) { cap[f.id] = []; use[f.id] = {}; for (let d = 0; d < H; d++) cap[f.id].push((f.off || []).includes(addDays(T, d).getDay()) ? 0 : 1); }
-  const jobs = [], skipped = {noCap: [], ext: []};
+  const jobs = [], skipped = {noCap: [], ext: []}; const LOTS = fabricLots();
+  const routeForFac = (fabC, fid) => { const r0 = routeOf(fabC); if (r0.factory === fid) return r0; return S.set.routes.find(r => r.factory === fid) || r0; };
+  const firstFree = (fid, d0) => { const C = cap[fid]; for (let d = Math.max(0, d0); d < H; d++) if (C[d] > 1e-9) return d; return H; };
+  const run = (fid, d0, need, rate) => { const C = cap[fid]; let d = Math.max(0, d0), st = null, fin = null; while (need > 1e-9 && d < H) { const take = Math.min(C[d], need); if (take > 0) { C[d] -= take; need -= take; if (st == null) st = d; fin = d; const mk = iso(addDays(T, d)).slice(0, 7); const u = use[fid][mk] || (use[fid][mk] = {days: 0, dz: 0}); u.days += take; u.dz += take * rate; } d++; } return {st, fin}; };
+  const demand = [];
   for (const it of itemsOfSeg(segState.sch)) {
     const r = planItem(it, P); if (r.totShort + r.preShort <= 0.0001) continue;
     const route = routeOf(it.fabC); const emb = embKind(it); const row = capRow(it.fabC, emb);
-    let fid = route.factory, moved = '';
-    if (!fid) { skipped.ext.push(it.u); continue; }
-    if (row && row.allow && row.allow !== 'both' && row.allow !== fid) { fid = row.allow; moved = 'اتحول لـ ' + (facById(fid) || {}).name; }
-    const rate = rateDz(row, fid);
-    if (!rate) { skipped.noCap.push(it.u + ' (' + (it.fab || it.fabC) + ' ' + emb + ')'); continue; }
-    const arr = parseISO(fabArr(it.fabC).date);
-    const early = arr ? (arr > T ? arr : T) : addDays(T, routeDays(route).pre);
-    const after = afterProdDays(route);
-    r.SH.forEach((q, i) => {
-      const qty = q + (i === r.first ? r.preShort : 0); if (qty <= 0.0001) return;
-      const due = addDays(qStart(P.qs[i]), -(+S.set.buffer || 0) - after);
-      jobs.push({it, fid, emb, moved, rate, qty, dz: qty * unitFactor(it.unit), qi: P.qs[i], early, due, arrKnown: !!arr});
-    });
+    if (!route.factory && !LOTS[it.fabC]) { skipped.ext.push(it.u); continue; }
+    const allowed = facs.map(f => f.id).filter(fid => (!row || !row.allow || row.allow === 'both' || row.allow === fid) && rateDz(row, fid) > 0);
+    if (!allowed.length) { skipped.noCap.push(it.u + ' (' + (it.fab || it.fabC) + ' ' + emb + ')'); continue; }
+    r.SH.forEach((q, i) => { const qty = q + (i === r.first ? r.preShort : 0); if (qty > 0.0001) demand.push({it, emb, row, route, allowed, qty, dz: qty * unitFactor(it.unit), qi: P.qs[i], qStart: qStart(P.qs[i])}); });
   }
-  jobs.sort((a, b) => a.due - b.due || a.early - b.early);
-  for (const j of jobs) {
-    let need = j.dz / j.rate; j.days = need; let d = Math.max(0, Math.round((j.early - T) / DAY)); j.start = null; j.finish = null;
-    const C = cap[j.fid];
-    while (need > 1e-9 && d < H) {
-      const take = Math.min(C[d], need);
-      if (take > 0) { C[d] -= take; need -= take; if (!j.start) j.start = addDays(T, d); j.finish = addDays(T, d); const mk = iso(addDays(T, d)).slice(0, 7); const u = use[j.fid][mk] || (use[j.fid][mk] = {days: 0, dz: 0}); u.days += take; u.dz += take * j.rate; }
-      d++;
+  demand.sort((a, b) => a.qStart - b.qStart || b.dz - a.dz);
+  for (const dm of demand) {
+    let left = dm.dz;
+    while (left > 1e-6) {
+      // أقرب خام متاح في أي مصنع مسموح
+      let best = null;
+      for (const lot of (LOTS[dm.it.fabC] || [])) {
+        if (lot.left <= 1e-6 || !dm.allowed.includes(lot.fid)) continue;
+        const d = firstFree(lot.fid, Math.round((lot.date - T) / DAY)); if (!best || d < best.d || (d === best.d && lot.left > best.lot.left)) best = {lot, d};
+      }
+      let fid, d0, take, arrKnown, lot = null, early;
+      if (best) { lot = best.lot; fid = lot.fid; take = Math.min(left, lot.left); early = lot.date; d0 = Math.round((lot.date - T) / DAY); arrKnown = true; }
+      else {
+        // خام لسه هيتطلب: يروح للمصنع اللي هيبدأ فيه بدري
+        const arr = parseISO(fabArr(dm.it.fabC).src === 'manual' ? fabArr(dm.it.fabC).date : ''); take = left; let pick = null;
+        for (const f of dm.allowed) { const e0 = arr ? (arr > T ? arr : T) : addDays(T, routeDays(routeForFac(dm.it.fabC, f)).pre); const dd = firstFree(f, Math.round((e0 - T) / DAY)); if (!pick || dd < pick.dd) pick = {f, e0, dd}; }
+        fid = pick.f; early = pick.e0; d0 = Math.round((early - T) / DAY); arrKnown = !!arr;
+      }
+      const rate = rateDz(dm.row, fid); const {st, fin} = run(fid, d0, take / rate, rate);
+      if (lot) lot.left -= take; left -= take;
+      const after = afterProdDays(routeForFac(dm.it.fabC, fid)); const due = addDays(dm.qStart, -(+S.set.buffer || 0) - after);
+      const j = {it: dm.it, fid, emb: dm.emb, moved: lot ? 'من خام ' + dmyG(lot.date) : (arrKnown ? '' : 'خام لسه هيتطلب'), rate, qty: take / unitFactor(dm.it.unit), dz: take, qi: dm.qi, early, due, arrKnown, days: take / rate,
+        start: st == null ? null : addDays(T, st), finish: fin == null ? null : addDays(T, fin)};
+      j.late = !j.finish ? null : Math.round((j.finish - j.due) / DAY); jobs.push(j);
     }
-    j.late = !j.finish ? null : Math.round((j.finish - j.due) / DAY);
   }
+  jobs.sort((a, b) => a.due - b.due || (a.start || 0) - (b.start || 0));
   lastSch = {P, jobs, use, skipped};
   // تحميل بالشهر
   const months = []; const lastFinish = jobs.reduce((m, j) => j.finish && j.finish > m ? j.finish : m, addDays(T, 60));
@@ -1872,6 +1905,7 @@ function renderCap() {
   // الطلب
   const G = {}; const noCap = []; let totDz = 0, totDays = 0;
   for (const it of itemsOfSeg(segState.cap)) {
+    if (isDisc(it)) continue;
     const r = planItem(it, P);
     const q = basis === 'fc' ? r.F.reduce((a, b) => a + b, 0) : r.totShort + r.preShort;
     if (q <= 0.0001) continue;
@@ -1913,6 +1947,12 @@ $('#capExport').onclick = () => {
   for (const [n, a] of [['الملخص', a1], ['حسب المنتج', a2]]) { const ws = XLSX.utils.aoa_to_sheet(a); ws['!views'] = [{RTL: true}]; XLSX.utils.book_append_sheet(wb, ws, n); }
   XLSX.writeFile(wb, `طاقات المصانع - ${SEGN[segState.cap]}.xlsx`);
 };
+function renderDisc() {
+  const el = $('#sDisc'); if (!el) return; const D = S.set.discontinued || [];
+  const fabs = [...new Set(Object.values(S.items).map(i => i.fabC).filter(f => /^\d\d$/.test(f)))].sort();
+  el.innerHTML = '<div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-disc="${f}" ${D.includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>';
+}
+$('#sDisc') && $('#sDisc').addEventListener('change', e => { const f = e.target.dataset.disc; if (!f) return; const D = new Set(S.set.discontinued || []); e.target.checked ? D.add(f) : D.delete(f); S.set.discontinued = [...D].sort(); save(); });
 function renderFamRules() {
   calcFamVar(); const R = S.set.famRules || (S.set.famRules = {});
   const fabs = Object.keys(FAMVAR).filter(f => /^\d\d$/.test(f)).sort();
@@ -1928,7 +1968,7 @@ function renderSettings() {
   $('#sWeights').value = s.weights.join(','); $('#sSafety').value = s.safety; $('#sBuffer').value = s.buffer; $('#sPre').value = String(s.pre); $('#sAlt').value = s.useAlt === false ? '0' : '1'; $('#sSeason').value = s.season || 'hijri';
   $('#sGrowth').innerHTML = SEGS.filter(x => x[0] !== 'all').map(([k, l]) => `<label class="f">${l}<input type="number" step="any" data-g="${k}" value="${s.growth[k] ?? 0}"></label>`).join('');
   renderRoutes();
-  renderCons(); renderCaps(); renderFamRules();
+  renderCons(); renderCaps(); renderFamRules(); renderDisc();
   $('#sChannels').value = s.channels; $('#sExclWords').value = s.exclWords; $('#sExclPref').value = s.exclPref; $('#sSkipWh').value = s.skipWh;
   $('#sTree').value = JSON.stringify(s.tree, null, 1);
 }
@@ -2007,6 +2047,8 @@ function migrate() {
     for (const r of st.routes) if (r.factory == null) r.factory = r.id === 'ryd' ? 'ryd' : r.id === 'egy' ? 'egy' : '';
   }
   for (const [k, v] of Object.entries(DEFAULT_TREE.fabric)) if (!st.tree.fabric[k]) st.tree.fabric[k] = v;
+  if (!Array.isArray(st.discontinued)) st.discontinued = D.discontinued;
+  if (!st.supAlloc) st.supAlloc = {};
 }
 
 /* ================= ترتيب الجداول بالضغط على العنوان ================= */
