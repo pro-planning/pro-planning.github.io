@@ -1,5 +1,5 @@
 // يخلّي التطبيق يفتح بسرعة ومن غير نت: بيجيب آخر نسخة لو فيه نت، وإلا بيفتح المحفوظة
-const C = 'pp-v1';
+const C = 'pp-v2';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png']))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
