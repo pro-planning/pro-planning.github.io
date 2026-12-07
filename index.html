@@ -492,6 +492,7 @@ model:{"01":"نص كم مطرز","02":"نص كم عادي","03":"كم طويل �
 ratio:{"01":"A","02":"B","03":"C","04":"D","05":"E","06":"F","07":"G","08":"H","09":"Free Size","10":"I","11":"J","12":"K","13":"L","14":"Z","15":"NK","16":"P","17":"Q","19":"N","24":"24","25":"O","26":"ولادى سعودى ثوب /26","28":"28","30":"30","32":"32","34":"34","36":"36","38":"38","40":"40","42":"42","44":"44","46":"46","48":"48","50":"50","52":"52","54":"54","56":"56","58":"58","59":"2XL/54","60":"60","61":"2XL/56","62":"62","63":"2XL/58","64":"64","65":"M/60","66":"M/62","67":"L/62","68":"M/52","69":"L/52","70":"XL/52","71":"M/54","72":"M/56","73":"M/58","74":"L/54","75":"L/56","76":"L/58","77":"L/60","78":"XL/54","79":"XL/56","80":"XL/58","81":"XL/60","82":"XL/62","83":"2XL/60","84":"2XL/62","85":"S","86":"M","87":"L","88":"XL","89":"XXL","90":"XXXL","98":"مقاسات مشكلة","99":"SPECIAL"},
 color:{"1":"ابيض","2":"كريمي","3":"اسود","4":"ملون"},
 thobeModels:["17","18","23","24"],
+thobeFormal:["001","002"],
 alternates:[["06","09"]]
 };
 
@@ -891,9 +892,14 @@ function stockAll(key) { if (!S.stock) return 0; const t = S.stock.items[key]; i
 
 /* ================= ملخص المخزون (شجرة) ================= */
 const stkOpen = new Set();
+function thobeStyle(it) {
+  const F = (S.set.tree.thobeFormal || ['001', '002']); const ser = Object.keys(it.codes || {}).filter(c => c.length === 14 || c.length === 17).map(c => c.slice(11, 14));
+  if (!ser.length && it.serial) ser.push(it.serial);
+  return ser.some(x => F.includes(x)) ? 'رسمي' : 'مودرن';
+}
 function stockGroup(it) {
   if (it.seg === 'jal') return famKey(it);
-  if (it.seg === 'thobe') return it.model || it.name || 'غير محدد';
+  if (it.seg === 'thobe') return 'ثوب ' + thobeStyle(it);
   if (it.seg === 'under') return it.fab || 'غير محدد';
   if (it.seg === 'mix') return (it.fab || 'غير محدد') + (it.ratio === 'مشكل بالقطعة' ? ' — بالقطعة' : '');
   return 'أخرى';
@@ -1377,7 +1383,7 @@ $('#planExport').onclick = () => {
 const FAM_ATTRS = [['type', 'النوع'], ['brand', 'الماركة'], ['sleeve', 'الكم'], ['emb', 'التطريز'], ['color', 'اللون']];
 function famAttrs(it) {
   const m = it.model || '';
-  const type = /عماني|عمانى/.test(m) ? 'عماني' : /مغربي|مغربى/.test(m) ? 'مغربي' : /كويتي|كويتى/.test(m) ? 'كويتي' : /اماراتي|اماراتى|إماراتي/.test(m) ? 'اماراتي' : /ثوب/.test(m) ? 'ثوب' : /مودرن/.test(m) ? 'مودرن' : '';
+  const type = it.seg === 'thobe' ? 'ثوب ' + thobeStyle(it) : /عماني|عمانى/.test(m) ? 'عماني' : /مغربي|مغربى/.test(m) ? 'مغربي' : /كويتي|كويتى/.test(m) ? 'كويتي' : /اماراتي|اماراتى|إماراتي/.test(m) ? 'اماراتي' : /ثوب/.test(m) ? 'ثوب' : /مودرن/.test(m) ? 'مودرن' : '';
   const sleeve = /3\/4/.test(m) ? '3/4 كم' : /نص|نصف/.test(m) ? 'نص كم' : /كم/.test(m) ? 'كم طويل' : '';
   const emb = it.kind === 'raw' && !m ? '' : /مطرز|مطعم/.test(m) ? 'مطرز' : 'عادي';
   return {type, brand: it.brand ? (it.brand.replace(/^(اكاف|إكاف)\s+/, '') || it.brand) : '', sleeve, emb, color: it.color || ''};
