@@ -1725,6 +1725,10 @@ function reportRows(mode, seg) {
     out.push({it, sales, dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
       stock: base.stock, stCover: Math.min(Math.max(0, base.stock - base.pre), dem), stExcess: Math.max(0, base.stock - base.pre - dem), done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
   }
+  // الخامة البديلة (لمعة ↔ ميتلك): اللي اتسلف من فائض صنف بيتخصم من متاحه وفائضه، عشان ما يتحسبش مرتين في إجمالي الخامة
+  const RU = Object.fromEntries(out.map(r => [r.it.u, r]));
+  for (const r of out) { if (!(r.alt > 0.0001)) continue; const tw = twinKeys(r.it.u).map(k => RU[k]).filter(Boolean); const te = tw.reduce((s, t) => s + t.excess, 0); if (!te) continue;
+    let left = r.alt; for (const t of tw) { const sh = Math.min(t.excess, r.alt * t.excess / te, left); t.alt -= sh; t.avail -= sh; t.excess -= sh; t.stExcess = Math.max(0, t.stExcess - sh); left -= sh; } }
   // الخام المثبت (في الطريق) بيتوزع على أصناف خامته حسب المطلوب للإنتاج في كل صنف، ومن غير ما يزيد عنه
   calcSupply(); const byF = {};
   for (const r of out) if (r.it.fabC && r.req > 0.0001) (byF[r.it.fabC] || (byF[r.it.fabC] = [])).push(r);
@@ -1733,7 +1737,7 @@ function reportRows(mode, seg) {
   return {P, ys, rows: out};
 }
 const RPK = ['dem', 'pre', 'stock', 'stCover', 'stExcess', 'done', 'up', 'alt', 'avail', 'cover', 'excess', 'req', 'raw', 'fin'];
-const RPH = dl => [dl, 'بيع لحد بداية الخطة', 'مخزون المستودعات', 'منه يلبي الطلب', 'منه فائض', 'منتج تام في المصانع', 'تحت التشغيل', 'من خامة بديلة', 'إجمالي المتاح', 'المتاح يلبي الطلب', 'فائض لا يلبي الطلب', 'المطلوب للإنتاج (قبل الخام)', 'خام مثبت (درزن)', 'المطلوب نهائي (بعد الخام)'];
+const RPH = dl => [dl, 'بيع لحد بداية الخطة', 'مخزون المستودعات', 'منه يلبي الطلب', 'منه فائض', 'منتج تام في المصانع', 'تحت التشغيل', 'من خامة بديلة (+ واخد / − مسلّف)', 'إجمالي المتاح', 'المتاح يلبي الطلب', 'فائض لا يلبي الطلب', 'المطلوب للإنتاج (قبل الخام)', 'خام مثبت (درزن)', 'المطلوب نهائي (بعد الخام)'];
 function aggReport(rows) {
   const G = {};
   for (const r of rows) {
