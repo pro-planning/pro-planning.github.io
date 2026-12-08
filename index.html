@@ -1723,12 +1723,12 @@ function reportRows(mode, seg) {
     const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
     SH[0] += base.preShort; if (base.disc) SH.fill(0); // خامات التصفية: مفيش إنتاج
     out.push({it, sales, dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
-      stock: base.stock, stCover: Math.min(Math.max(0, base.stock - base.pre), dem), stExcess: Math.max(0, base.stock - base.pre - dem), done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
+      stock: base.stock, stPre: Math.min(Math.max(0, base.stock), base.pre), stCover: Math.min(Math.max(0, base.stock - base.pre), dem), stExcess: Math.max(0, base.stock - base.pre - dem), done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
   }
   // الخامة البديلة (لمعة ↔ ميتلك): اللي اتسلف من فائض صنف بيتخصم من متاحه وفائضه، عشان ما يتحسبش مرتين في إجمالي الخامة
   const RU = Object.fromEntries(out.map(r => [r.it.u, r]));
   for (const r of out) { if (!(r.alt > 0.0001)) continue; const tw = twinKeys(r.it.u).map(k => RU[k]).filter(Boolean); const te = tw.reduce((s, t) => s + t.excess, 0); if (!te) continue;
-    let left = r.alt; for (const t of tw) { const sh = Math.min(t.excess, r.alt * t.excess / te, left); t.alt -= sh; t.avail -= sh; t.excess -= sh; t.stExcess = Math.max(0, t.stExcess - sh); left -= sh; } }
+    let left = r.alt; for (const t of tw) { const sh = Math.min(t.excess, r.alt * t.excess / te, left); t.alt -= sh; t.avail -= sh; t.excess -= sh; const mv = Math.min(t.stExcess, sh); t.stExcess -= mv; t.stCover += mv; /* اللي اتسلف بقى بيلبي طلب الصنف البديل */ left -= sh; } }
   // الخام المثبت (في الطريق) بيتوزع على أصناف خامته حسب المطلوب للإنتاج في كل صنف، ومن غير ما يزيد عنه
   calcSupply(); const byF = {};
   for (const r of out) if (r.it.fabC && r.req > 0.0001) (byF[r.it.fabC] || (byF[r.it.fabC] = [])).push(r);
@@ -1736,8 +1736,8 @@ function reportRows(mode, seg) {
   out.forEach(r => r.fin = Math.max(0, r.req - r.raw));
   return {P, ys, rows: out};
 }
-const RPK = ['dem', 'pre', 'stock', 'stCover', 'stExcess', 'done', 'up', 'alt', 'avail', 'cover', 'excess', 'req', 'raw', 'fin'];
-const RPH = dl => [dl, 'بيع لحد بداية الخطة', 'مخزون المستودعات', 'منه يلبي الطلب', 'منه فائض', 'منتج تام في المصانع', 'تحت التشغيل', 'من خامة بديلة (+ واخد / − مسلّف)', 'إجمالي المتاح', 'المتاح يلبي الطلب', 'فائض لا يلبي الطلب', 'المطلوب للإنتاج (قبل الخام)', 'خام مثبت (درزن)', 'المطلوب نهائي (بعد الخام)'];
+const RPK = ['dem', 'pre', 'stock', 'stPre', 'stCover', 'stExcess', 'done', 'up', 'alt', 'avail', 'cover', 'excess', 'req', 'raw', 'fin'];
+const RPH = dl => [dl, 'بيع لحد بداية الخطة', 'مخزون المستودعات', 'منه بيع لحد بداية الخطة', 'منه يلبي الطلب', 'منه فائض', 'منتج تام في المصانع', 'تحت التشغيل', 'من خامة بديلة (+ واخد / − مسلّف)', 'إجمالي المتاح', 'المتاح يلبي الطلب', 'فائض لا يلبي الطلب', 'المطلوب للإنتاج (قبل الخام)', 'خام مثبت (درزن)', 'المطلوب نهائي (بعد الخام)'];
 function aggReport(rows) {
   const G = {};
   for (const r of rows) {
@@ -1753,8 +1753,8 @@ function renderRp() {
   if (mode === 'cmp') return renderRpCmp();
   const {P, ys, rows} = reportRows(mode, segState.rp); const G = aggReport(rows); lastRp = {P, ys};
   const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
-  const head = ['الخامة', 'الصنف', ...ys.map(y => [`مبيعات ${y}`, 'q']), ...RPH(dl).map((h, i) => i === 0 ? [h, 'q'] : i === 3 || i === 4 ? [h, 'guide'] : i === 11 ? [h, 'sh'] : i === 13 ? [h, 'need'] : h), ...P.qs.map(qi => [`مطلوب للانتاج ${qLabel(qi)}`, 'sh'])];
-  const cells = x => `${x.sales.map(v => `<td class="n">${fmt(v)}</td>`).join('')}${RPK.map((k, i) => `<td class="n${i === 3 || i === 4 ? ' guide' : i === 11 ? ' short' : i === 13 ? ' need' : ''}">${fmt(x[k])}</td>`).join('')}${x.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}`;
+  const head = ['الخامة', 'الصنف', ...ys.map(y => [`مبيعات ${y}`, 'q']), ...RPH(dl).map((h, i) => i === 0 ? [h, 'q'] : i >= 3 && i <= 5 ? [h, 'guide'] : i === 12 ? [h, 'sh'] : i === 14 ? [h, 'need'] : h), ...P.qs.map(qi => [`مطلوب للانتاج ${qLabel(qi)}`, 'sh'])];
+  const cells = x => `${x.sales.map(v => `<td class="n">${fmt(v)}</td>`).join('')}${RPK.map((k, i) => `<td class="n${i >= 3 && i <= 5 ? ' guide' : i === 12 ? ' short' : i === 14 ? ' need' : ''}">${fmt(x[k])}</td>`).join('')}${x.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}`;
   const T = G.reduce((t, g) => { g.sales.forEach((v, i) => t.sales[i] += v); RPK.forEach(k => t[k] += g[k]); g.SH.forEach((v, i) => t.SH[i] += v); return t; }, {sales: ys.map(() => 0), SH: P.qs.map(() => 0), ...Object.fromEntries(RPK.map(x => [x, 0]))});
   const out = [`<tr class="tot"><td colspan="2">الإجمالي</td>${cells(T)}</tr>`];
   for (const g of G.slice(0, LIMIT)) {
@@ -1762,7 +1762,7 @@ function renderRp() {
     out.push(`<tr class="fam" data-rp="${esc(g.key)}"><td><span class="tog">${open ? '▾' : '▸'}</span> ${esc(g.fab)}</td><td><b>${esc(g.prod)}</b></td>${cells(g)}</tr>`);
     if (open) g.kids.slice().sort((a, b) => (a.it.model || '').localeCompare(b.it.model || '') || (a.it.ratio || '').localeCompare(b.it.ratio || '', 'en', {numeric: true})).forEach(r => out.push(`<tr class="sub"><td></td><td>↳ ${esc(r.it.model || r.it.name)} <b>${esc(r.it.ratio)}</b> ${esc(r.it.color)} <span class="muted code">${esc(r.it.u)}</span></td>${cells(r)}</tr>`));
   }
-  $('#rpTable').innerHTML = `<p class="muted">${G.length} منتج. "منه يلبي الطلب / منه فائض" = مخزون المستودعات لوحده، بعد بيع لحد بداية الخطة، متقسم على الطلب — للاسترشاد ومش بيتجمعوا مع اللي بعدهم. "إجمالي المتاح" = مخزون المستودعات + منتج تام في المصانع + تحت التشغيل + من خامة بديلة − بيع لحد بداية الخطة. ما تطرحش تحت التشغيل أو التام تاني، هما جوه المتاح. "خام مثبت" = الخام اللي في الطريق متوزع على أصناف خامته حسب المطلوب في كل صنف، و"المطلوب نهائي" = المطلوب للإنتاج − الخام المثبت. "يلبي الطلب" = مخزون الريشيوهات المطلوبة لحد حجم طلبها، و"الفائض" = مخزون زيادة عن الطلب أو في ريشيوهات مش مطلوبة. لو المخزون مش هيكفي لحد بداية الخطة، العجز ده بيتضاف على أول ربع.</p>` + tableHTML(head, out);
+  $('#rpTable').innerHTML = `<p class="muted">${G.length} منتج. "منه بيع لحد بداية الخطة + منه يلبي الطلب + منه فائض" = مخزون المستودعات بالظبط، متقسم للاسترشاد ومش بيتجمعوا مع اللي بعدهم. "إجمالي المتاح" = مخزون المستودعات + منتج تام في المصانع + تحت التشغيل + من خامة بديلة − بيع لحد بداية الخطة. ما تطرحش تحت التشغيل أو التام تاني، هما جوه المتاح. "خام مثبت" = الخام اللي في الطريق متوزع على أصناف خامته حسب المطلوب في كل صنف، و"المطلوب نهائي" = المطلوب للإنتاج − الخام المثبت. "يلبي الطلب" = مخزون الريشيوهات المطلوبة لحد حجم طلبها، و"الفائض" = مخزون زيادة عن الطلب أو في ريشيوهات مش مطلوبة. لو المخزون مش هيكفي لحد بداية الخطة، العجز ده بيتضاف على أول ربع.</p>` + tableHTML(head, out);
 }
 function renderRpCmp() {
   const a = reportRows('fc', segState.rp), b = reportRows('sp', segState.rp); const GA = aggReport(a.rows), GB = aggReport(b.rows);
