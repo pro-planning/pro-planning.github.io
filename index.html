@@ -390,8 +390,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 <!-- ============ خطة المبيعات ============ -->
 <section class="tab" id="t-sp">
   <div class="card"><h2>خطة بيع الشهر الحالي (لحد بداية الخطة)</h2>
-    <p class="muted">الملف بتاع الشهر اللي إحنا فيه، بالكود الموحد. التطبيق بيدوّر على عمود اسمه الشهر (زي "ديسمبر"). اللي هيتخصم من المخزون قبل بداية الخطة = خطة الشهر − اللي اتباع منه فعلًا لحد دلوقتي. الأصناف اللي مش في الملف بتفضل على توقعنا.</p>
-    <div class="row"><input type="file" id="ppFile" accept=".xlsx,.xls,.csv"><button class="s sm" id="ppDel">شيل الخطة</button></div>
+    <p class="muted">الملف بتاع الشهر اللي إحنا فيه، بالكود الموحد. التطبيق بيدوّر على عمود اسمه الشهر (زي "ديسمبر"). اللي هيتخصم من المخزون قبل بداية الخطة = خطة الشهر × النسبة − اللي اتباع منه فعلًا لحد دلوقتي. الأصناف اللي مش في الملف بتفضل على توقعنا.</p>
+    <div class="row"><input type="file" id="ppFile" accept=".xlsx,.xls,.csv"><label class="f">نسبة اللي هنحسبه من الخطة %<input type="number" id="ppPct" min="0" max="200" step="5" style="width:90px"></label><button class="s sm" id="ppDel">شيل الخطة</button></div>
     <div id="ppMsg"></div>
   </div>
   <div class="card"><h2>رفع خطة إدارة المبيعات</h2>
@@ -645,7 +645,7 @@ function defSettings() {
     factories: [{id: 'ryd', name: 'مصنع الرياض', lines: 1, off: [5], hol: HOL_RYD}, {id: 'egy', name: 'مصنع مصر', lines: 2, off: [5], hol: HOL_EGY}],
     capUnit: 'قطعة', caps: JSON.parse(JSON.stringify(DEF_CAPS)), capVer: 1,
     channels: 'تصدير=التصدير\nموقع=الموقع الإلكتروني\nالكترون=الموقع الإلكتروني',
-    exclWords: 'ادلاست\nADDLAST\nADLAST', supAlias: 'عماني بلو=102207', exclPref: '', skipWh: 'المخزون',
+    exclWords: 'ادلاست\nADDLAST\nADLAST', prePlanPct: 50, supAlias: 'عماني بلو=102207', exclPref: '', skipWh: 'المخزون',
     tree: JSON.parse(JSON.stringify(DEFAULT_TREE))
   };
 }
@@ -1248,11 +1248,12 @@ function planParams() {
   const start = startSel ? +startSel : qIdx(today()) + 1;
   return {start, N, qs: Array.from({length: N}, (_, i) => start + i)};
 }
+const ppPct = () => (S.set.prePlanPct == null ? 100 : +S.set.prePlanPct) / 100;
 function prePlanPart(it, ref, end) { // خطة بيع الشهر الحالي: باقي الخطة بعد اللي اتباع، وبعد الشهر ده بيرجع للتوقع
   const pp = S.prePlan; if (!pp || !(it.u in pp.items)) return null;
   const [py, pm] = pp.month.split('-').map(Number); if (ref.getFullYear() !== py || ref.getMonth() + 1 !== pm) return null;
   const x = S.sales[py] && S.sales[py].items[it.u]; const sold = x && x.m ? Math.max(0, x.m[pm - 1]) : 0;
-  let v = Math.max(0, (+pp.items[it.u] || 0) - sold);
+  let v = Math.max(0, (+pp.items[it.u] || 0) * ppPct() - sold);
   const next = new Date(py, pm, 1); if (end >= next) v += forecastPeriod(it.u, next, end, it.seg);
   return v;
 }
@@ -1572,14 +1573,16 @@ $('#ppFile').addEventListener('change', async e => {
   } catch (err) { msg('#ppMsg', 'الملف ما اتقراش: ' + esc(err.message), 'err'); }
   e.target.value = '';
 });
+$('#ppPct').onchange = e => { S.set.prePlanPct = Math.max(0, num(e.target.value)); DATAVER++; save(); renderAll(); renderPrePlan(); };
 $('#ppDel').onclick = () => { if (!S.prePlan) return; S.prePlan = null; DATAVER++; save(); renderAll(); renderPrePlan(); };
 function renderPrePlan() {
+  $('#ppPct').value = S.set.prePlanPct == null ? 100 : S.set.prePlanPct;
   const pp = S.prePlan; if (!pp) { msg('#ppMsg', 'مفيش خطة — بيع لحد بداية الخطة محسوب من توقعنا.', 'inf'); return; }
   const P = planParams(); const ref = S.stock ? parseISO(S.stock.date) || today() : today();
   const [py, pm] = pp.month.split('-').map(Number); let plan = 0, sold = 0, rem = 0;
-  for (const [k, q] of Object.entries(pp.items)) { plan += +q || 0; const x = S.sales[py] && S.sales[py].items[k]; const s = x && x.m ? Math.max(0, x.m[pm - 1]) : 0; sold += Math.min(s, +q || 0); rem += Math.max(0, (+q || 0) - s); }
+  const pc = ppPct(); for (const [k, q] of Object.entries(pp.items)) { plan += +q || 0; const x = S.sales[py] && S.sales[py].items[k]; const s = x && x.m ? Math.max(0, x.m[pm - 1]) : 0; sold += Math.min(s, (+q || 0) * pc); rem += Math.max(0, (+q || 0) * pc - s); }
   const ok = ref.getFullYear() === py && ref.getMonth() + 1 === pm;
-  msg('#ppMsg', `ملف <b>${esc(pp.file)}</b> — خطة ${AR_M[pm - 1]} ${py}: ${Object.keys(pp.items).length} صنف، إجمالي ${fmt(plan)} درزن، اتباع منها ${fmt(sold)}، والباقي اللي بيتخصم من المخزون <b>${fmt(rem)}</b>.` + (ok ? '' : ` <b>تاريخ المخزون مش في ${AR_M[pm - 1]}، فالخطة دي مش مستخدمة.</b>`), ok ? 'ok' : 'err');
+  msg('#ppMsg', `ملف <b>${esc(pp.file)}</b> — خطة ${AR_M[pm - 1]} ${py}: ${Object.keys(pp.items).length} صنف، إجمالي ${fmt(plan)} درزن، محسوب منها ${Math.round(pc * 100)}% = ${fmt(plan * pc)}، اتباع منها ${fmt(sold)}، والباقي اللي بيتخصم من المخزون <b>${fmt(rem)}</b>.` + (ok ? '' : ` <b>تاريخ المخزون مش في ${AR_M[pm - 1]}، فالخطة دي مش مستخدمة.</b>`), ok ? 'ok' : 'err');
 }
 $('#spFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
