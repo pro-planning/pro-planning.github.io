@@ -389,6 +389,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
 <!-- ============ خطة المبيعات ============ -->
 <section class="tab" id="t-sp">
+  <div class="card"><h2>خطة بيع الشهر الحالي (لحد بداية الخطة)</h2>
+    <p class="muted">الملف بتاع الشهر اللي إحنا فيه، بالكود الموحد. التطبيق بيدوّر على عمود اسمه الشهر (زي "ديسمبر"). اللي هيتخصم من المخزون قبل بداية الخطة = خطة الشهر − اللي اتباع منه فعلًا لحد دلوقتي. الأصناف اللي مش في الملف بتفضل على توقعنا.</p>
+    <div class="row"><input type="file" id="ppFile" accept=".xlsx,.xls,.csv"><button class="s sm" id="ppDel">شيل الخطة</button></div>
+    <div id="ppMsg"></div>
+  </div>
   <div class="card"><h2>رفع خطة إدارة المبيعات</h2>
     <p class="muted">ارفع الملف اللي إدارة المبيعات طالبة فيه كميات. لازم يبقى فيه عمود كود، وعمود كمية أو أكتر. حدد كل عمود كمية بيخص أنهي ربع أو أنهي سنة. الخطة الجديدة بتحل محل اللي قبلها.</p>
     <div class="row"><input type="file" id="spFile" accept=".xlsx,.xls,.csv"></div>
@@ -1243,9 +1248,18 @@ function planParams() {
   const start = startSel ? +startSel : qIdx(today()) + 1;
   return {start, N, qs: Array.from({length: N}, (_, i) => start + i)};
 }
+function prePlanPart(it, ref, end) { // خطة بيع الشهر الحالي: باقي الخطة بعد اللي اتباع، وبعد الشهر ده بيرجع للتوقع
+  const pp = S.prePlan; if (!pp || !(it.u in pp.items)) return null;
+  const [py, pm] = pp.month.split('-').map(Number); if (ref.getFullYear() !== py || ref.getMonth() + 1 !== pm) return null;
+  const x = S.sales[py] && S.sales[py].items[it.u]; const sold = x && x.m ? Math.max(0, x.m[pm - 1]) : 0;
+  let v = Math.max(0, (+pp.items[it.u] || 0) - sold);
+  const next = new Date(py, pm, 1); if (end >= next) v += forecastPeriod(it.u, next, end, it.seg);
+  return v;
+}
 function preCons(it, P) {
   let pre = 0; if (!+S.set.pre) return 0;
   const ref = S.stock ? parseISO(S.stock.date) || today() : today();
+  { const end = addDays(qStart(P.start), -1); if (end < ref) return 0; const v = prePlanPart(it, ref, end); if (v != null) return v; }
   if (useHijri() && HI[it.u]) { const end = addDays(qStart(P.start), -1); return end >= ref ? forecastPeriod(it.u, ref, end, it.seg) : 0; } // بالشهور الهجري بالظبط، من تاريخ المخزون لحد بداية الخطة
   for (let qi = qIdx(ref); qi < P.start; qi++) {
     const f = forecast(it.u, qi, it.seg); if (!f) continue;
@@ -1543,6 +1557,30 @@ function forecastMonth(key, y, m, seg) { // m: 1..12
 const AR_M = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 /* ================= خطة المبيعات مقابل التوقع ================= */
 let spWB = null;
+$('#ppFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const wb = await readBook(f); const ws = wb.Sheets[wb.SheetNames[0]]; const rows = XLSX.utils.sheet_to_json(ws, {header: 1, raw: true, defval: ''});
+    const ref = S.stock ? parseISO(S.stock.date) || today() : today(); const mName = AR_M[ref.getMonth()];
+    let hr = -1, cc = -1, mc = -1;
+    for (let i = 0; i < Math.min(rows.length, 15) && hr < 0; i++) { const r = rows[i].map(x => normAr(String(x))); const c = r.findIndex(x => x.includes('كود')); const m = r.findIndex(x => x === normAr(mName)); if (c >= 0 && m >= 0) { hr = i; cc = c; mc = m; } }
+    if (hr < 0) { msg('#ppMsg', `مالقيتش عمود "كود" وعمود "${mName}" في أول شيت.`, 'err'); e.target.value = ''; return; }
+    const items = {}; let n = 0, tot = 0, miss = 0;
+    for (const r of rows.slice(hr + 1)) { const c = String(r[cc] || '').trim(); if (!c) continue; const k = S.items[c] ? c : keyOf(c, '', ''); const q = num(r[mc]); if (!S.items[k]) { if (q) miss++; continue; } items[k] = (items[k] || 0) + q; n++; tot += q; }
+    S.prePlan = {file: f.name, at: new Date().toISOString(), month: iso(ref).slice(0, 7), items}; DATAVER++; save(); renderAll(); renderPrePlan();
+    if (miss) msg('#ppMsg', $('#ppMsg').innerHTML + `<br>${miss} كود عليه كمية مالقيتهوش في الأصناف.`, 'inf');
+  } catch (err) { msg('#ppMsg', 'الملف ما اتقراش: ' + esc(err.message), 'err'); }
+  e.target.value = '';
+});
+$('#ppDel').onclick = () => { if (!S.prePlan) return; S.prePlan = null; DATAVER++; save(); renderAll(); renderPrePlan(); };
+function renderPrePlan() {
+  const pp = S.prePlan; if (!pp) { msg('#ppMsg', 'مفيش خطة — بيع لحد بداية الخطة محسوب من توقعنا.', 'inf'); return; }
+  const P = planParams(); const ref = S.stock ? parseISO(S.stock.date) || today() : today();
+  const [py, pm] = pp.month.split('-').map(Number); let plan = 0, sold = 0, rem = 0;
+  for (const [k, q] of Object.entries(pp.items)) { plan += +q || 0; const x = S.sales[py] && S.sales[py].items[k]; const s = x && x.m ? Math.max(0, x.m[pm - 1]) : 0; sold += Math.min(s, +q || 0); rem += Math.max(0, (+q || 0) - s); }
+  const ok = ref.getFullYear() === py && ref.getMonth() + 1 === pm;
+  msg('#ppMsg', `ملف <b>${esc(pp.file)}</b> — خطة ${AR_M[pm - 1]} ${py}: ${Object.keys(pp.items).length} صنف، إجمالي ${fmt(plan)} درزن، اتباع منها ${fmt(sold)}، والباقي اللي بيتخصم من المخزون <b>${fmt(rem)}</b>.` + (ok ? '' : ` <b>تاريخ المخزون مش في ${AR_M[pm - 1]}، فالخطة دي مش مستخدمة.</b>`), ok ? 'ok' : 'err');
+}
 $('#spFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   try { spWB = await readBook(f); spWB._name = f.name; } catch (err) { msg('#spMsg', 'الملف ما اتقراش: ' + esc(err.message), 'err'); return; }
@@ -1607,6 +1645,7 @@ function fcTarget(it, t) { if (t[0] === 'M') { const [y, m] = t.slice(1).split('
 const targetOrder = t => t[0] === 'M' ? (([y, m]) => y * 12 + m - 1)(t.slice(1).split('-').map(Number)) * 10 : t[0] === 'Y' ? (+t.slice(1) * 12 + 11) * 10 + 9 : (Math.floor(+t / 4) * 12 + (+t % 4) * 3 + 2) * 10 + 5;
 let lastSp = null;
 function renderSp() {
+  try { renderPrePlan(); } catch (e) {}
   const SPn = S.salesPlan;
   if (!SPn) { $('#spInfo').innerHTML = '<div class="msg inf">لسه مفيش خطة مبيعات مرفوعة.</div>'; $('#spTable').innerHTML = ''; return; }
   calcQT(); const thr = num($('#spThr').value) || 20; const g = $('#spGroup').value, flt = $('#spFilter').value, q = $('#spQ').value.trim();
