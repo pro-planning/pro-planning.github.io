@@ -1719,10 +1719,14 @@ function reportRows(mode, seg) {
   for (const it of itemsOfSeg(seg)) {
     const base = planItem(it, P); const D = demandFor(it, P, mode); const dem = D.reduce((a, b) => a + b, 0);
     const sales = ys.map(y => { const x = S.sales[y].items[it.u]; return x ? x.q.reduce((a, b) => a + b, 0) : 0; });
+    // المبيعات لكل قناة، ونصيب كل قناة من الطلب = مبيعاتها بنفس الأوزان (أحدث سنة أكبر وزن)
+    const CH = chList(); const chS = ys.map(y => { const x = S.sales[y].items[it.u]; return CH.map(c => x && x.ch && x.ch[c] ? x.ch[c].reduce((a, b) => a + b, 0) : (c === 'الداخل' && x && !x.ch ? x.q.reduce((a, b) => a + b, 0) : 0)); });
+    const WS = S.set.weights || [50, 30, 20]; const share = CH.map((c, ci) => Math.max(0, ys.slice().reverse().reduce((s, y, k) => s + (WS[k] || 0) * chS[ys.length - 1 - k][ci], 0)));
+    const shT = share.reduce((a, b) => a + b, 0);
     const avail = Math.max(0, base.avail); if (!dem && !avail && !sales.some(Boolean)) continue;
     const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
     SH[0] += base.preShort; if (base.disc) SH.fill(0); // خامات التصفية: مفيش إنتاج
-    out.push({it, sales, dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
+    out.push({it, sales, chS, demCh: CH.map((c, ci) => dem * (shT ? share[ci] / shT : ci === 0 ? 1 : 0)), dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
       stock: base.stock, stPre: Math.min(Math.max(0, base.stock), base.pre), stCover: Math.min(Math.max(0, base.stock - base.pre), dem), stExcess: Math.max(0, base.stock - base.pre - dem), done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
   }
   // الخامة البديلة (لمعة ↔ ميتلك): اللي اتسلف من فائض صنف بيتخصم من متاحه وفائضه، عشان ما يتحسبش مرتين في إجمالي الخامة
@@ -1738,13 +1742,14 @@ function reportRows(mode, seg) {
   out.forEach(r => r.fin = Math.max(0, r.req - r.raw));
   return {P, ys, rows: out};
 }
+const chList = () => ['الداخل', ...new Set(lines(S.set.channels).map(l => (l.split('=')[1] || '').trim()).filter(Boolean))];
 const RPK = ['dem', 'pre', 'stock', 'stPre', 'stCover', 'stExcess', 'done', 'up', 'facPre', 'alt', 'avail', 'cover', 'excess', 'req', 'raw', 'fin'];
 const RPH = dl => [dl, 'بيع لحد بداية الخطة', 'مخزون المستودعات', 'منه بيع لحد بداية الخطة', 'منه يلبي الطلب', 'منه فائض', 'منتج تام في المصانع', 'تحت التشغيل', 'منهم بيع لحد بداية الخطة (−)', 'من خامة بديلة (+ واخد / − مسلّف)', 'إجمالي المتاح', 'المتاح يلبي الطلب', 'فائض لا يلبي الطلب', 'المطلوب للإنتاج (قبل الخام)', 'خام مثبت (درزن)', 'المطلوب نهائي (بعد الخام)'];
 function aggReport(rows) {
   const G = {};
   for (const r of rows) {
     const k = famKey(r.it); const g = G[k] || (G[k] = {key: k, fab: r.it.fab || r.it.fabC || '', fabC: r.it.fabC, prod: famProduct(r.it), sales: r.sales.map(() => 0), SH: r.SH.map(() => 0), kids: [], ...Object.fromEntries(RPK.map(x => [x, 0]))});
-    r.sales.forEach((v, i) => g.sales[i] += v); RPK.forEach(x => g[x] += r[x] || 0); r.SH.forEach((v, i) => g.SH[i] += v); g.kids.push(r);
+    r.sales.forEach((v, i) => g.sales[i] += v); if (!g.chS) { g.chS = r.chS.map(a => a.map(() => 0)); g.demCh = r.demCh.map(() => 0); } r.chS.forEach((a, i) => a.forEach((v, j) => g.chS[i][j] += v)); r.demCh.forEach((v, i) => g.demCh[i] += v); RPK.forEach(x => g[x] += r[x] || 0); r.SH.forEach((v, i) => g.SH[i] += v); g.kids.push(r);
   }
   return Object.values(G).sort((a, b) => a.fab.localeCompare(b.fab) || b.req - a.req);
 }
@@ -1755,9 +1760,9 @@ function renderRp() {
   if (mode === 'cmp') return renderRpCmp();
   const {P, ys, rows} = reportRows(mode, segState.rp); const G = aggReport(rows); lastRp = {P, ys};
   const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
-  const head = ['الخامة', 'الصنف', ...ys.map(y => [`مبيعات ${y}`, 'q']), ...RPH(dl).map((h, i) => i === 0 ? [h, 'q'] : i >= 3 && i <= 5 ? [h, 'guide'] : i === 13 ? [h, 'sh'] : i === 15 ? [h, 'need'] : h), ...P.qs.map(qi => [`مطلوب للانتاج ${qLabel(qi)}`, 'sh'])];
-  const cells = x => `${x.sales.map(v => `<td class="n">${fmt(v)}</td>`).join('')}${RPK.map((k, i) => `<td class="n${i >= 3 && i <= 5 ? ' guide' : i === 13 ? ' short' : i === 15 ? ' need' : ''}">${fmt(x[k])}</td>`).join('')}${x.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}`;
-  const T = G.reduce((t, g) => { g.sales.forEach((v, i) => t.sales[i] += v); RPK.forEach(k => t[k] += g[k]); g.SH.forEach((v, i) => t.SH[i] += v); return t; }, {sales: ys.map(() => 0), SH: P.qs.map(() => 0), ...Object.fromEntries(RPK.map(x => [x, 0]))});
+  const CHL = chList(); const head = ['الخامة', 'الصنف', ...ys.map(y => [`مبيعات ${y}`, 'q']), ...CHL.map(c => [`${dl} ${c}`, 'q']), ...RPH(dl).map((h, i) => i === 0 ? [`${dl} الإجمالي`, 'q'] : i >= 3 && i <= 5 ? [h, 'guide'] : i === 13 ? [h, 'sh'] : i === 15 ? [h, 'need'] : h), ...P.qs.map(qi => [`مطلوب للانتاج ${qLabel(qi)}`, 'sh'])];
+  const cells = x => `${x.sales.map(v => `<td class="n">${fmt(v)}</td>`).join('')}${(x.demCh || []).map(v => `<td class="n">${fmt(v)}</td>`).join('')}${RPK.map((k, i) => `<td class="n${i >= 3 && i <= 5 ? ' guide' : i === 13 ? ' short' : i === 15 ? ' need' : ''}">${fmt(x[k])}</td>`).join('')}${x.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}`;
+  const T = G.reduce((t, g) => { g.sales.forEach((v, i) => t.sales[i] += v); g.demCh.forEach((v, i) => t.demCh[i] += v); RPK.forEach(k => t[k] += g[k]); g.SH.forEach((v, i) => t.SH[i] += v); return t; }, {sales: ys.map(() => 0), demCh: CHL.map(() => 0), SH: P.qs.map(() => 0), ...Object.fromEntries(RPK.map(x => [x, 0]))});
   const out = [`<tr class="tot"><td colspan="2">الإجمالي</td>${cells(T)}</tr>`];
   for (const g of G.slice(0, LIMIT)) {
     const open = rpOpen.has(g.key);
@@ -1779,12 +1784,13 @@ $('#rpMode').onchange = () => renderRp();
 function reportSheets(mode, seg) {
   const {P, ys, rows} = reportRows(mode, seg); const G = aggReport(rows);
   const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
-  const H = [...ys.map(y => `مبيعات ${y}`), ...RPH(dl), ...P.qs.map(qi => `مطلوب للانتاج ${qLabel(qi)} (قبل الخام)`)];
-  const vals = x => [...x.sales.map(r3), ...RPK.map(k => r3(x[k])), ...x.SH.map(r3)];
+  const CH = chList();
+  const H = [...ys.flatMap(y => [...CH.map(c => `مبيعات ${y} ${c}`), `مبيعات ${y} الإجمالي`]), ...CH.map(c => `${dl} ${c}`), ...RPH(dl).map((h, i) => i === 0 ? `${dl} الإجمالي` : h), ...P.qs.map(qi => `مطلوب للانتاج ${qLabel(qi)} (قبل الخام)`)];
+  const vals = x => [...x.sales.flatMap((s, i) => [...(x.chS ? x.chS[i] : CH.map(() => 0)).map(r3), r3(s)]), ...(x.demCh || CH.map(() => 0)).map(r3), ...RPK.map(k => r3(x[k])), ...x.SH.map(r3)];
   const sum = [['الخامة', 'الصنف', ...H], ...G.map(g => [g.fab, g.prod, ...vals(g)])];
   const det = [['الخامة', 'الصنف', 'الموديل', 'الريشيو', 'اللون', 'الكود الموحد', 'الوحدة', ...H]];
   G.forEach(g => g.kids.forEach(r => det.push([g.fab, g.prod, r.it.model, r.it.ratio, r.it.color, r.it.u, r.it.unit, ...vals(r)])));
-  const FB = {}; for (const g of G) { const x = FB[g.fab] || (FB[g.fab] = {fab: g.fab, fabC: g.fabC, sales: g.sales.map(() => 0), SH: g.SH.map(() => 0), ...Object.fromEntries(RPK.map(k => [k, 0]))}); g.sales.forEach((v, i) => x.sales[i] += v); RPK.forEach(k => x[k] += g[k]); g.SH.forEach((v, i) => x.SH[i] += v); }
+  const FB = {}; for (const g of G) { const x = FB[g.fab] || (FB[g.fab] = {fab: g.fab, fabC: g.fabC, sales: g.sales.map(() => 0), chS: g.chS.map(a => a.map(() => 0)), demCh: g.demCh.map(() => 0), SH: g.SH.map(() => 0), ...Object.fromEntries(RPK.map(k => [k, 0]))}); g.sales.forEach((v, i) => x.sales[i] += v); g.chS.forEach((a, i) => a.forEach((v, j) => x.chS[i][j] += v)); g.demCh.forEach((v, i) => x.demCh[i] += v); RPK.forEach(k => x[k] += g[k]); g.SH.forEach((v, i) => x.SH[i] += v); }
   const fabs = [['الخامة', 'كود الخامة', ...H, 'خام جاي كله (درزن)'], ...Object.values(FB).sort((a, b) => b.fin - a.fin || b.req - a.req).map(x => [x.fab, x.fabC || '', ...vals(x), r3((FABIN[x.fabC] || {}).qty || 0)])];
   return {sum, det, fabs, G};
 }
