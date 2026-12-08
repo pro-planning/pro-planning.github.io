@@ -1145,9 +1145,12 @@ function calcSupply() {
       }
       res.how = 'مالقيتش صنف مطابق'; SUPUN.push(res); SUPROWS.push(res); continue;
     }
+    // بيتوزع الأول على العجز (التوقع − المخزون − اللي اتوزع قبل كده)، والزيادة عن العجز بتتوزع حسب التوقع
     const w = cand.map(W); const sw = w.reduce((a, b) => a + b, 0);
-    cand.forEach((it, i) => add(it.u, r.kind, r.qty * (sw ? w[i] / sw : 1 / cand.length)));
-    res.how = `اتوزع على ${cand.length} صنف${sw ? ' حسب التوقع' : ' بالتساوي'}`; res.n = cand.length; SUPROWS.push(res);
+    const gap = cand.map((it, i) => { const m = S.manual[it.u] || {}; const s = SUP[it.u] || {up: 0, inc: 0}; return Math.max(0, w[i] - stockOf(it.u) - (m.up || 0) - (m.inc || 0) - s.up - s.inc); });
+    const sg = gap.reduce((a, b) => a + b, 0); const toGap = Math.min(r.qty, sg), rest = r.qty - toGap;
+    cand.forEach((it, i) => add(it.u, r.kind, (sg ? toGap * gap[i] / sg : 0) + rest * (sw ? w[i] / sw : 1 / cand.length)));
+    res.how = `اتوزع على ${cand.length} صنف ${sg ? 'حسب العجز في كل صنف' + (rest > 0.001 ? '، والزيادة حسب التوقع' : '') : sw ? 'حسب التوقع' : 'بالتساوي'}`; res.n = cand.length; SUPROWS.push(res);
   }
 }
 const supOf = k => { calcSupply(); return SUP[k] || {up: 0, inc: 0}; };
