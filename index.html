@@ -638,7 +638,7 @@ function defSettings() {
     factories: [{id: 'ryd', name: 'مصنع الرياض', lines: 1, off: [5], hol: HOL_RYD}, {id: 'egy', name: 'مصنع مصر', lines: 2, off: [5], hol: HOL_EGY}],
     capUnit: 'قطعة', caps: JSON.parse(JSON.stringify(DEF_CAPS)), capVer: 1,
     channels: 'تصدير=التصدير\nموقع=الموقع الإلكتروني\nالكترون=الموقع الإلكتروني',
-    exclWords: 'ادلاست\nADDLAST\nADLAST', exclPref: '', skipWh: 'المخزون',
+    exclWords: 'ادلاست\nADDLAST\nADLAST', supAlias: 'عماني بلو=102207', exclPref: '', skipWh: 'المخزون',
     tree: JSON.parse(JSON.stringify(DEFAULT_TREE))
   };
 }
@@ -1125,7 +1125,9 @@ function calcSupply() {
       const x = FABIN[fabC] || (FABIN[fabC] = {qty: 0, rows: []}); x.qty += r.qty; x.rows.push(r); res.how = 'خام للخامة ' + fabC; res.n = 1; SUPROWS.push(res); continue;
     }
     const toks = normAr(r.fab).split(' ').filter(t => t.length > 1);
-    let cand = all.filter(it => { if (r.pre) return String(it.code || it.u).startsWith(r.pre); if (fabC) return it.fabC === fabC; const hay = normAr([it.fab, it.model, it.brand, it.name].join(' ')); return toks.length && toks.every(t => hay.includes(t)); });
+    const alias = lines(S.set.supAlias || '').map(l => l.split('=').map(x => x.trim())).find(([k, v]) => k && v && normAr(r.fab) === normAr(k));
+    const pre = r.pre || (alias ? alias[1] : '');
+    let cand = all.filter(it => { if (pre) return String(it.code || it.u).startsWith(pre); if (fabC) return it.fabC === fabC; const hay = normAr([it.fab, it.model, it.brand, it.name].join(' ')); return toks.length && toks.every(t => hay.includes(t)); });
     cand = cand.filter(it => {
       const a = famAttrs(it);
       if (r.sl && a.sleeve !== r.sl) return false; if (r.emb && a.emb !== r.emb) return false;
