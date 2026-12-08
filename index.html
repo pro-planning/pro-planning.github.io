@@ -1157,7 +1157,7 @@ function calcSupply() {
     // بيتوزع الأول على العجز (التوقع − المخزون − اللي اتوزع قبل كده)، والزيادة عن العجز بتتوزع حسب التوقع
     const w = cand.map(W); const sw = w.reduce((a, b) => a + b, 0);
     const gap = cand.map((it, i) => { const m = S.manual[it.u] || {}; const s = SUP[it.u] || {up: 0, inc: 0}; return Math.max(0, w[i] - stockOf(it.u) - (m.up || 0) - (m.inc || 0) - s.up - s.inc); });
-    const sg = gap.reduce((a, b) => a + b, 0); const toGap = Math.min(r.qty, sg), rest = r.qty - toGap;
+    const sg = gap.reduce((a, b) => a + b, 0); const toGap = Math.min(r.qty, sg), rest = r.qty - toGap; res.gap = sg; res.over = rest;
     cand.forEach((it, i) => add(it.u, r.kind, (sg ? toGap * gap[i] / sg : 0) + rest * (sw ? w[i] / sw : 1 / cand.length)));
     res.how = `اتوزع على ${cand.length} صنف ${sg ? 'حسب العجز في كل صنف' + (rest > 0.001 ? '، والزيادة حسب التوقع' : '') : sw ? 'حسب التوقع' : 'بالتساوي'}`; res.n = cand.length; SUPROWS.push(res);
   }
@@ -1729,6 +1729,8 @@ function reportRows(mode, seg) {
   const RU = Object.fromEntries(out.map(r => [r.it.u, r]));
   for (const r of out) { if (!(r.alt > 0.0001)) continue; const tw = twinKeys(r.it.u).map(k => RU[k]).filter(Boolean); const te = tw.reduce((s, t) => s + t.excess, 0); if (!te) continue;
     let left = r.alt; for (const t of tw) { const sh = Math.min(t.excess, r.alt * t.excess / te, left); t.alt -= sh; t.avail -= sh; t.excess -= sh; const mv = Math.min(t.stExcess, sh); t.stExcess -= mv; t.stCover += mv; /* اللي اتسلف بقى بيلبي طلب الصنف البديل */ left -= sh; } }
+  // إنتاج المصانع (تام + تحت التشغيل) بيتصنع على المطلوب، فكله بيلبي الطلب؛ الفائض بس من مخزون المستودعات
+  for (const r of out) { r.excess = Math.max(0, Math.min(r.avail, r.stExcess)); r.cover = r.avail - r.excess; }
   // الخام المثبت (في الطريق) بيتوزع على أصناف خامته حسب المطلوب للإنتاج في كل صنف، ومن غير ما يزيد عنه
   calcSupply(); const byF = {};
   for (const r of out) if (r.it.fabC && r.req > 0.0001) (byF[r.it.fabC] || (byF[r.it.fabC] = [])).push(r);
@@ -1762,7 +1764,7 @@ function renderRp() {
     out.push(`<tr class="fam" data-rp="${esc(g.key)}"><td><span class="tog">${open ? '▾' : '▸'}</span> ${esc(g.fab)}</td><td><b>${esc(g.prod)}</b></td>${cells(g)}</tr>`);
     if (open) g.kids.slice().sort((a, b) => (a.it.model || '').localeCompare(b.it.model || '') || (a.it.ratio || '').localeCompare(b.it.ratio || '', 'en', {numeric: true})).forEach(r => out.push(`<tr class="sub"><td></td><td>↳ ${esc(r.it.model || r.it.name)} <b>${esc(r.it.ratio)}</b> ${esc(r.it.color)} <span class="muted code">${esc(r.it.u)}</span></td>${cells(r)}</tr>`));
   }
-  $('#rpTable').innerHTML = `<p class="muted">${G.length} منتج. "منه بيع لحد بداية الخطة + منه يلبي الطلب + منه فائض" = مخزون المستودعات بالظبط، متقسم للاسترشاد ومش بيتجمعوا مع اللي بعدهم. "إجمالي المتاح" = مخزون المستودعات + منتج تام في المصانع + تحت التشغيل + من خامة بديلة − بيع لحد بداية الخطة. ما تطرحش تحت التشغيل أو التام تاني، هما جوه المتاح. "خام مثبت" = الخام اللي في الطريق متوزع على أصناف خامته حسب المطلوب في كل صنف، و"المطلوب نهائي" = المطلوب للإنتاج − الخام المثبت. "يلبي الطلب" = مخزون الريشيوهات المطلوبة لحد حجم طلبها، و"الفائض" = مخزون زيادة عن الطلب أو في ريشيوهات مش مطلوبة. لو المخزون مش هيكفي لحد بداية الخطة، العجز ده بيتضاف على أول ربع.</p>` + tableHTML(head, out);
+  $('#rpTable').innerHTML = `<p class="muted">${G.length} منتج. "منه بيع لحد بداية الخطة + منه يلبي الطلب + منه فائض" = مخزون المستودعات بالظبط. التام وتحت التشغيل بيتحسبوا كلهم بيلبوا الطلب (بيتصنعوا على المطلوب)، فالفائض = فائض المستودعات بس. "إجمالي المتاح" = مخزون المستودعات + منتج تام في المصانع + تحت التشغيل + من خامة بديلة − بيع لحد بداية الخطة. ما تطرحش تحت التشغيل أو التام تاني، هما جوه المتاح. "خام مثبت" = الخام اللي في الطريق متوزع على أصناف خامته حسب المطلوب في كل صنف، و"المطلوب نهائي" = المطلوب للإنتاج − الخام المثبت. "يلبي الطلب" = مخزون الريشيوهات المطلوبة لحد حجم طلبها، و"الفائض" = مخزون زيادة عن الطلب أو في ريشيوهات مش مطلوبة. لو المخزون مش هيكفي لحد بداية الخطة، العجز ده بيتضاف على أول ربع.</p>` + tableHTML(head, out);
 }
 function renderRpCmp() {
   const a = reportRows('fc', segState.rp), b = reportRows('sp', segState.rp); const GA = aggReport(a.rows), GB = aggReport(b.rows);
