@@ -1676,16 +1676,24 @@ function reportRows(mode, seg) {
     const sales = ys.map(y => { const x = S.sales[y].items[it.u]; return x ? x.q.reduce((a, b) => a + b, 0) : 0; });
     const avail = Math.max(0, base.avail); if (!dem && !avail && !sales.some(Boolean)) continue;
     const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
-    SH[0] += base.preShort;
-    out.push({it, sales, dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D});
+    SH[0] += base.preShort; if (base.disc) SH.fill(0); // خامات التصفية: مفيش إنتاج
+    out.push({it, sales, dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
+      stock: base.stock, done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
   }
+  // الخام المثبت (في الطريق) بيتوزع على أصناف خامته حسب المطلوب للإنتاج في كل صنف، ومن غير ما يزيد عنه
+  calcSupply(); const byF = {};
+  for (const r of out) if (r.it.fabC && r.req > 0.0001) (byF[r.it.fabC] || (byF[r.it.fabC] = [])).push(r);
+  for (const [f, rs] of Object.entries(byF)) { const q = (FABIN[f] || {}).qty || 0; if (!q) continue; const t = rs.reduce((s, r) => s + r.req, 0); const use = Math.min(q, t); rs.forEach(r => r.raw = use * r.req / t); }
+  out.forEach(r => r.fin = Math.max(0, r.req - r.raw));
   return {P, ys, rows: out};
 }
+const RPK = ['dem', 'pre', 'stock', 'done', 'up', 'alt', 'avail', 'cover', 'excess', 'req', 'raw', 'fin'];
+const RPH = dl => [dl, 'بيع لحد بداية الخطة', 'مخزون المستودعات', 'منتج تام في المصانع', 'تحت التشغيل', 'من خامة بديلة', 'إجمالي المتاح', 'المتاح يلبي الطلب', 'فائض لا يلبي الطلب', 'المطلوب للإنتاج (قبل الخام)', 'خام مثبت (درزن)', 'المطلوب نهائي (بعد الخام)'];
 function aggReport(rows) {
   const G = {};
   for (const r of rows) {
-    const k = famKey(r.it); const g = G[k] || (G[k] = {key: k, fab: r.it.fab || r.it.fabC || '', prod: famProduct(r.it), sales: r.sales.map(() => 0), dem: 0, avail: 0, cover: 0, excess: 0, req: 0, SH: r.SH.map(() => 0), kids: []});
-    r.sales.forEach((v, i) => g.sales[i] += v); g.dem += r.dem; g.avail += r.avail; g.cover += r.cover; g.excess += r.excess; g.req += r.req; r.SH.forEach((v, i) => g.SH[i] += v); g.kids.push(r);
+    const k = famKey(r.it); const g = G[k] || (G[k] = {key: k, fab: r.it.fab || r.it.fabC || '', fabC: r.it.fabC, prod: famProduct(r.it), sales: r.sales.map(() => 0), SH: r.SH.map(() => 0), kids: [], ...Object.fromEntries(RPK.map(x => [x, 0]))});
+    r.sales.forEach((v, i) => g.sales[i] += v); RPK.forEach(x => g[x] += r[x] || 0); r.SH.forEach((v, i) => g.SH[i] += v); g.kids.push(r);
   }
   return Object.values(G).sort((a, b) => a.fab.localeCompare(b.fab) || b.req - a.req);
 }
@@ -1696,16 +1704,16 @@ function renderRp() {
   if (mode === 'cmp') return renderRpCmp();
   const {P, ys, rows} = reportRows(mode, segState.rp); const G = aggReport(rows); lastRp = {P, ys};
   const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
-  const head = ['الخامة', 'الصنف', ...ys.map(y => [`مبيعات ${y}`, 'q']), [dl, 'q'], 'اجمالي مخزون الصنف', 'المخزون المتوفر يلبي الطلب', 'المخزون الفائض لا يلبي الطلب', ['اجمالي مطلوب للانتاج', 'sh'], ...P.qs.map(qi => [`مطلوب للانتاج ${qLabel(qi)}`, 'sh'])];
-  const cells = x => `${x.sales.map(v => `<td class="n">${fmt(v)}</td>`).join('')}<td class="n">${fmt(x.dem)}</td><td class="n">${fmt(x.avail)}</td><td class="n">${fmt(x.cover)}</td><td class="n">${fmt(x.excess)}</td><td class="n short">${fmt(x.req)}</td>${x.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}`;
-  const T = G.reduce((t, g) => { g.sales.forEach((v, i) => t.sales[i] += v); ['dem', 'avail', 'cover', 'excess', 'req'].forEach(k => t[k] += g[k]); g.SH.forEach((v, i) => t.SH[i] += v); return t; }, {sales: ys.map(() => 0), dem: 0, avail: 0, cover: 0, excess: 0, req: 0, SH: P.qs.map(() => 0)});
+  const head = ['الخامة', 'الصنف', ...ys.map(y => [`مبيعات ${y}`, 'q']), ...RPH(dl).map((h, i) => i === 0 ? [h, 'q'] : i === 9 ? [h, 'sh'] : i === 11 ? [h, 'need'] : h), ...P.qs.map(qi => [`مطلوب للانتاج ${qLabel(qi)}`, 'sh'])];
+  const cells = x => `${x.sales.map(v => `<td class="n">${fmt(v)}</td>`).join('')}${RPK.map((k, i) => `<td class="n${i === 9 ? ' short' : i === 11 ? ' need' : ''}">${fmt(x[k])}</td>`).join('')}${x.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}`;
+  const T = G.reduce((t, g) => { g.sales.forEach((v, i) => t.sales[i] += v); RPK.forEach(k => t[k] += g[k]); g.SH.forEach((v, i) => t.SH[i] += v); return t; }, {sales: ys.map(() => 0), SH: P.qs.map(() => 0), ...Object.fromEntries(RPK.map(x => [x, 0]))});
   const out = [`<tr class="tot"><td colspan="2">الإجمالي</td>${cells(T)}</tr>`];
   for (const g of G.slice(0, LIMIT)) {
     const open = rpOpen.has(g.key);
     out.push(`<tr class="fam" data-rp="${esc(g.key)}"><td><span class="tog">${open ? '▾' : '▸'}</span> ${esc(g.fab)}</td><td><b>${esc(g.prod)}</b></td>${cells(g)}</tr>`);
     if (open) g.kids.slice().sort((a, b) => (a.it.model || '').localeCompare(b.it.model || '') || (a.it.ratio || '').localeCompare(b.it.ratio || '', 'en', {numeric: true})).forEach(r => out.push(`<tr class="sub"><td></td><td>↳ ${esc(r.it.model || r.it.name)} <b>${esc(r.it.ratio)}</b> ${esc(r.it.color)} <span class="muted code">${esc(r.it.u)}</span></td>${cells(r)}</tr>`));
   }
-  $('#rpTable').innerHTML = `<p class="muted">${G.length} منتج. "المخزون" هنا = الرئيسي + تحت الإنتاج + جاري التجهيز${+S.set.pre ? ' − الاستهلاك لحد بداية الخطة' : ''}. "يلبي الطلب" = مخزون الريشيوهات المطلوبة لحد حجم طلبها، و"الفائض" = مخزون زيادة عن الطلب أو في ريشيوهات مش مطلوبة. لو المخزون مش هيكفي لحد بداية الخطة، العجز ده بيتضاف على أول ربع.</p>` + tableHTML(head, out);
+  $('#rpTable').innerHTML = `<p class="muted">${G.length} منتج. "إجمالي المتاح" = مخزون المستودعات + منتج تام في المصانع + تحت التشغيل + من خامة بديلة − بيع لحد بداية الخطة. ما تطرحش تحت التشغيل أو التام تاني، هما جوه المتاح. "خام مثبت" = الخام اللي في الطريق متوزع على أصناف خامته حسب المطلوب في كل صنف، و"المطلوب نهائي" = المطلوب للإنتاج − الخام المثبت. "يلبي الطلب" = مخزون الريشيوهات المطلوبة لحد حجم طلبها، و"الفائض" = مخزون زيادة عن الطلب أو في ريشيوهات مش مطلوبة. لو المخزون مش هيكفي لحد بداية الخطة، العجز ده بيتضاف على أول ربع.</p>` + tableHTML(head, out);
 }
 function renderRpCmp() {
   const a = reportRows('fc', segState.rp), b = reportRows('sp', segState.rp); const GA = aggReport(a.rows), GB = aggReport(b.rows);
@@ -1720,19 +1728,21 @@ $('#rpMode').onchange = () => renderRp();
 function reportSheets(mode, seg) {
   const {P, ys, rows} = reportRows(mode, seg); const G = aggReport(rows);
   const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
-  const H = [...ys.map(y => `مبيعات ${y}`), dl, 'اجمالي مخزون الصنف', 'المخزون المتوفر يلبي الطلب المتوقع', 'المخزون الفائض لا يلبي الطلب', 'اجمالي مطلوب للانتاج', ...P.qs.map(qi => `مطلوب للانتاج ${qLabel(qi)}`)];
-  const vals = x => [...x.sales.map(r3), r3(x.dem), r3(x.avail), r3(x.cover), r3(x.excess), r3(x.req), ...x.SH.map(r3)];
+  const H = [...ys.map(y => `مبيعات ${y}`), ...RPH(dl), ...P.qs.map(qi => `مطلوب للانتاج ${qLabel(qi)} (قبل الخام)`)];
+  const vals = x => [...x.sales.map(r3), ...RPK.map(k => r3(x[k])), ...x.SH.map(r3)];
   const sum = [['الخامة', 'الصنف', ...H], ...G.map(g => [g.fab, g.prod, ...vals(g)])];
   const det = [['الخامة', 'الصنف', 'الموديل', 'الريشيو', 'اللون', 'الكود الموحد', 'الوحدة', ...H]];
   G.forEach(g => g.kids.forEach(r => det.push([g.fab, g.prod, r.it.model, r.it.ratio, r.it.color, r.it.u, r.it.unit, ...vals(r)])));
-  return {sum, det, G};
+  const FB = {}; for (const g of G) { const x = FB[g.fab] || (FB[g.fab] = {fab: g.fab, fabC: g.fabC, sales: g.sales.map(() => 0), SH: g.SH.map(() => 0), ...Object.fromEntries(RPK.map(k => [k, 0]))}); g.sales.forEach((v, i) => x.sales[i] += v); RPK.forEach(k => x[k] += g[k]); g.SH.forEach((v, i) => x.SH[i] += v); }
+  const fabs = [['الخامة', 'كود الخامة', ...H, 'خام جاي كله (درزن)'], ...Object.values(FB).sort((a, b) => b.fin - a.fin || b.req - a.req).map(x => [x.fab, x.fabC || '', ...vals(x), r3((FABIN[x.fabC] || {}).qty || 0)])];
+  return {sum, det, fabs, G};
 }
 $('#rpExport').onclick = () => {
   const seg = segState.rp; const wb = XLSX.utils.book_new();
   const add = (name, aoa) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!views'] = [{RTL: true}]; ws['!cols'] = aoa[0].map((h, i) => ({wch: i < 2 ? 28 : 16})); XLSX.utils.book_append_sheet(wb, ws, name); };
-  const A = reportSheets('fc', seg); add('ملخص - توقعنا', A.sum); add('تفصيل - توقعنا', A.det);
+  const A = reportSheets('fc', seg); add('بالخامة - توقعنا', A.fabs); add('ملخص - توقعنا', A.sum); add('تفصيل - توقعنا', A.det);
   if (S.salesPlan) {
-    const B = reportSheets('sp', seg); add('ملخص - طلب المبيعات', B.sum); add('تفصيل - طلب المبيعات', B.det);
+    const B = reportSheets('sp', seg); add('بالخامة - طلب المبيعات', B.fabs); add('ملخص - طلب المبيعات', B.sum); add('تفصيل - طلب المبيعات', B.det);
     const M = {}; A.G.forEach(g => M[g.key] = {fab: g.fab, prod: g.prod, a: g}); B.G.forEach(g => (M[g.key] || (M[g.key] = {fab: g.fab, prod: g.prod})).b = g);
     const cmp = [['الخامة', 'الصنف', 'الطلب - توقعنا', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - توقعنا', 'مطلوب للانتاج - المبيعات', 'الفرق']];
     Object.values(M).sort((x, y) => x.fab.localeCompare(y.fab)).forEach(r => { const fa = r.a ? r.a.dem : 0, fb = r.b ? r.b.dem : 0, qa = r.a ? r.a.req : 0, qb = r.b ? r.b.req : 0; cmp.push([r.fab, r.prod, r3(fa), r3(fb), r3(fb - fa), fa ? r3((fb - fa) / fa * 100) : '', r3(qa), r3(qb), r3(qb - qa)]); });
