@@ -1246,6 +1246,7 @@ function planParams() {
 function preCons(it, P) {
   let pre = 0; if (!+S.set.pre) return 0;
   const ref = S.stock ? parseISO(S.stock.date) || today() : today();
+  if (useHijri() && HI[it.u]) { const end = addDays(qStart(P.start), -1); return end >= ref ? forecastPeriod(it.u, ref, end, it.seg) : 0; } // بالشهور الهجري بالظبط، من تاريخ المخزون لحد بداية الخطة
   for (let qi = qIdx(ref); qi < P.start; qi++) {
     const f = forecast(it.u, qi, it.seg); if (!f) continue;
     let frac = 1; if (qi === qIdx(ref)) { const s1 = qStart(qi), e = qStart(qi + 1); frac = Math.max(0, (e - ref) / (e - s1)); }
