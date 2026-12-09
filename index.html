@@ -1314,6 +1314,7 @@ function planItem(it, P) {
   const avail0 = stock + m.up + m.inc - pre + altIn;
   const preShort = Math.max(0, -avail0);
   let avail = Math.max(0, avail0);
+  if (isDiscM(it, 'fc')) { const sF = F.reduce((x, y) => x + y, 0); for (let i = 0; i < F.length; i++) F[i] = sF > 0.0001 ? F[i] * avail / sF : avail / F.length; } // خامات التصفية: التوقع = تصفية المتاح كله، مش أكتر ولا أقل
   const sf = (+S.set.safety || 0) / 100;
   const SH = []; let cum = 0, ordered = 0, first = -1;
   F.forEach((f, i) => { cum += f; const need = cum + sf * f; const sh = Math.max(0, need - avail - ordered); SH.push(sh); ordered += sh; if (sh > 0.0001 && first < 0) first = i; });
@@ -1739,7 +1740,7 @@ function reportRows(mode, seg) {
   calcQT(); const P = planParams(); const ys = yearsDesc().slice(0, 3).sort((a, b) => a - b); const sf = (+S.set.safety || 0) / 100;
   const out = [];
   for (const it of itemsOfSeg(seg)) {
-    const base = planItem(it, P); const D = demandFor(it, P, mode); const dem = D.reduce((a, b) => a + b, 0);
+    const base = planItem(it, P); const D = mode !== 'sp' && base.disc ? base.F.slice() : demandFor(it, P, mode); const dem = D.reduce((a, b) => a + b, 0);
     const sales = ys.map(y => { const x = S.sales[y].items[it.u]; return x ? x.q.reduce((a, b) => a + b, 0) : 0; });
     // المبيعات لكل قناة، ونصيب كل قناة من الطلب = مبيعاتها بنفس الأوزان (أحدث سنة أكبر وزن)
     const CH = chList(); const chS = ys.map(y => { const x = S.sales[y].items[it.u]; return CH.map(c => x && x.ch && x.ch[c] ? x.ch[c].reduce((a, b) => a + b, 0) : (c === 'الداخل' && x && !x.ch ? x.q.reduce((a, b) => a + b, 0) : 0)); });
