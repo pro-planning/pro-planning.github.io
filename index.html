@@ -1602,6 +1602,7 @@ function guessTarget(h, raw) {
   const s = String(h || ''); const cur = qIdx(today()); const y0 = Math.floor(cur / 4);
   const EN = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   let mm = 0; for (const [n, i] of Object.entries(AR_MONTHS)) if (s.includes(n)) mm = i; EN.forEach((n, i) => { if (s.toLowerCase().includes(n)) mm = i + 1; });
+  { const q = s.match(/(?:Q|ق|ربع)\s*([1-4])\s*[-\/.\s]*\s*(20\d\d)/i) || s.match(/(20\d\d)\s*[-\/.\s]*\s*(?:Q|ق|ربع)\s*([1-4])/i); if (q) { const qq = /^20/.test(q[1]) ? +q[2] : +q[1], yy = /^20/.test(q[1]) ? +q[1] : +q[2]; return String(yy * 4 + qq - 1); } }
   let ym = s.match(/(20\d\d)[-\/.](\d{1,2})(?!\d)/) || s.match(/(?:^|\D)(\d{1,2})[-\/.](20\d\d)/);
   if (ym) { const a = +ym[1], b = +ym[2]; const yy = a > 1900 ? a : b, m2 = a > 1900 ? b : a; if (m2 >= 1 && m2 <= 12) return `M${yy}-${String(m2).padStart(2, '0')}`; }
   if (mm) { const yy = (s.match(/20\d\d/) || [])[0]; const t = today(); const y = yy ? +yy : (mm >= t.getMonth() + 1 ? t.getFullYear() : t.getFullYear() + 1); return `M${y}-${String(mm).padStart(2, '0')}`; }
