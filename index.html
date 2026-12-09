@@ -1748,7 +1748,7 @@ function reportRows(mode, seg) {
     const avail = Math.max(0, base.avail); if (!dem && !avail && !sales.some(Boolean)) continue;
     const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
     SH[0] += mode === 'sp' ? base.preShortHard : base.preShort; if (mode === 'sp' ? base.discHard : base.disc) SH.fill(0); // خامات التصفية: مفيش إنتاج
-    out.push({it, sales, chS, demCh: CH.map((c, ci) => dem * (shT ? share[ci] / shT : ci === 0 ? 1 : 0)), dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
+    out.push({it, sales, chS, demCh: CH.map((c, ci) => mode === 'sp' ? (ci === 0 ? dem : 0) : dem * (shT ? share[ci] / shT : ci === 0 ? 1 : 0)), // خطة المبيعات طلب الداخل بس dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
       stock: base.stock, stPre: Math.min(Math.max(0, base.stock), base.pre), stCover: Math.min(Math.max(0, base.stock - base.pre), dem), stExcess: Math.max(0, base.stock - base.pre - dem), done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
   }
   // الخامة البديلة (لمعة ↔ ميتلك): اللي اتسلف من فائض صنف بيتخصم من متاحه وفائضه، عشان ما يتحسبش مرتين في إجمالي الخامة
