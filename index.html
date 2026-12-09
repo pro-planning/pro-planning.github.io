@@ -1748,7 +1748,7 @@ function reportRows(mode, seg) {
     const avail = Math.max(0, base.avail); if (!dem && !avail && !sales.some(Boolean)) continue;
     const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
     SH[0] += mode === 'sp' ? base.preShortHard : base.preShort; if (mode === 'sp' ? base.discHard : base.disc) SH.fill(0); // خامات التصفية: مفيش إنتاج
-    out.push({it, sales, chS, demCh: CH.map((c, ci) => mode === 'sp' ? (ci === 0 ? dem : 0) : dem * (shT ? share[ci] / shT : ci === 0 ? 1 : 0)), // خطة المبيعات طلب الداخل بس dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
+    out.push({it, sales, chS, demCh: CH.map((c, ci) => mode === 'sp' ? (ci === 0 ? dem : 0) : dem * (shT ? share[ci] / shT : ci === 0 ? 1 : 0)), /* خطة المبيعات طلب الداخل بس */ dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
       stock: base.stock, stPre: Math.min(Math.max(0, base.stock), base.pre), stCover: Math.min(Math.max(0, base.stock - base.pre), dem), stExcess: Math.max(0, base.stock - base.pre - dem), done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
   }
   // الخامة البديلة (لمعة ↔ ميتلك): اللي اتسلف من فائض صنف بيتخصم من متاحه وفائضه، عشان ما يتحسبش مرتين في إجمالي الخامة
@@ -1882,6 +1882,18 @@ $('#rpExport').onclick = () => {
     add('مقارنة بالخامة', [['الخامة', 'عدد المنتجات', 'الطلب - التوقع', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - التوقع', 'مطلوب للانتاج - المبيعات', 'الفرق', 'تصفية؟'],
       ...rowsF.map(x => [x.fab, x.n, r3(x.fa), r3(x.fb), r3(x.fb - x.fa), x.fa ? r3((x.fb - x.fa) / x.fa) : '', r3(x.qa), r3(x.qb), r3(x.qb - x.qa), x.t]),
       ['الإجمالي', T2.n, r3(T2.fa), r3(T2.fb), r3(T2.fb - T2.fa), T2.fa ? r3((T2.fb - T2.fa) / T2.fa) : '', r3(T2.qa), r3(T2.qb), r3(T2.qb - T2.qa), '']]);
+    // مقارنة طلب الداخل مع البيع التاريخي للداخل
+    { const ysA = reportRows('fc', seg).ys; const ci = 0; const sd = S.sales[ysA[ysA.length - 1]] || {}; const last = sd.maxDate ? dmyG(parseISO(sd.maxDate)) : '';
+      const H = ['الخامة', 'الصنف', ...ysA.map((y, i) => `بيع الداخل ${y}` + (i === ysA.length - 1 && last ? ` (لحد ${last})` : '')), 'طلب المبيعات 2027 (داخل)', 'التوقع 2027 — الداخل', ...ysA.slice(-2).map(y => `الطلب ÷ ${y} %`), 'تصفية؟'];
+      const rowsH = Object.values(M).map(r => { const g = r.a || r.b; const ch = (r.a && r.a.chS) || ysA.map(() => [0, 0, 0]); const sales = ch.map(c => c[ci] || 0); const pl = r.b ? r.b.dem : 0; const fcD = r.a && r.a.demCh ? r.a.demCh[ci] : 0;
+        return {fab: r.fab, prod: r.prod, sales, pl, fcD, t: isDisc({fabC: g.fabC, color: ''}) ? 'تصفية' : isDiscFc({fabC: g.fabC, color: ''}) ? 'تصفية في التوقع' : ''}; })
+        .filter(x => x.pl > 0.001 || x.sales.some(v => Math.abs(v) > 0.001)).sort((p, q) => p.fab.localeCompare(q.fab) || q.pl - p.pl);
+      const pc = (p, s) => s > 0.001 ? r3(p / s) : '';
+      const tot = rowsH.reduce((s, x) => { x.sales.forEach((v, i) => s.sales[i] += v); s.pl += x.pl; s.fcD += x.fcD; return s; }, {sales: ysA.map(() => 0), pl: 0, fcD: 0});
+      const byF = {}; rowsH.forEach(x => { const f = byF[x.fab] || (byF[x.fab] = {fab: x.fab, sales: ysA.map(() => 0), pl: 0, fcD: 0, t: x.t}); x.sales.forEach((v, i) => f.sales[i] += v); f.pl += x.pl; f.fcD += x.fcD; });
+      const line = (a1, a2, x, t) => [a1, a2, ...x.sales.map(r3), r3(x.pl), r3(x.fcD), ...x.sales.slice(-2).map(s => pc(x.pl, s)), t || ''];
+      add('مقارنة طلب الداخل مع التاريخي', [H, ...Object.values(byF).sort((p, q) => (!!p.t - !!q.t) || q.pl - p.pl || q.sales[q.sales.length - 2] - p.sales[p.sales.length - 2]).map(f => line(f.fab, 'إجمالي الخامة', f, f.t)), line('الإجمالي', '', tot), [], H, ...rowsH.map(x => line(x.fab, x.prod, x, x.t)),
+        [], [`بيع الداخل = بيع المستودعات اللي مش تصدير ولا موقع، بعد المرتجعات. ${ysA[ysA.length - 1]} لسه مش سنة كاملة. "الطلب ÷ السنة %" = طلب المبيعات 2027 ÷ بيع الداخل في السنة دي.`]]); }
   }
   try { add('طاقات المصانع', capSheet(seg)); } catch (e) { console.error(e); }
   try { const CV = coverage(seg); const dd = d => d ? dmyG(d) : 'بعد ' + dmyG(CV.end);
