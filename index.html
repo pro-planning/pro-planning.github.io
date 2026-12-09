@@ -306,7 +306,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <div class="card"><h2>المخزون: اللي يلبي الطلب مقابل الفائض (حسب الخامة)</h2><div class="cv"><canvas id="chStock"></canvas></div></div>
     <div class="card"><h2>تحميل المصانع بالشهر (%)</h2><div class="cv"><canvas id="chLoad"></canvas></div></div>
     <div class="card"><h2>المبيعات حسب القسم (آخر سنة كاملة)</h2><div class="cv"><canvas id="chSeg"></canvas></div></div>
-    <div class="card"><h2>خطة المبيعات مقابل توقعنا</h2><div class="cv"><canvas id="chSp"></canvas></div><div id="chSpNote" class="muted"></div></div>
+    <div class="card"><h2>خطة المبيعات مقابل التوقع</h2><div class="cv"><canvas id="chSp"></canvas></div><div id="chSpNote" class="muted"></div></div>
   </div>
 </section>
 
@@ -391,7 +391,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 <!-- ============ خطة المبيعات ============ -->
 <section class="tab" id="t-sp">
   <div class="card"><h2>خطة بيع الشهر الحالي (لحد بداية الخطة)</h2>
-    <p class="muted">الملف بتاع الشهر اللي إحنا فيه، بالكود الموحد. التطبيق بيدوّر على عمود اسمه الشهر (زي "ديسمبر"). اللي هيتخصم من المخزون قبل بداية الخطة = خطة الشهر × النسبة − اللي اتباع منه فعلًا لحد دلوقتي. الأصناف اللي مش في الملف بتفضل على توقعنا.</p>
+    <p class="muted">الملف بتاع الشهر اللي إحنا فيه، بالكود الموحد. التطبيق بيدوّر على عمود اسمه الشهر (زي "ديسمبر"). اللي هيتخصم من المخزون قبل بداية الخطة = خطة الشهر × النسبة − اللي اتباع منه فعلًا لحد دلوقتي. الأصناف اللي مش في الملف بتفضل على التوقع.</p>
     <div class="row"><input type="file" id="ppFile" accept=".xlsx,.xls,.csv"><label class="f">نسبة اللي هنحسبه من الخطة %<input type="number" id="ppPct" min="0" max="200" step="5" style="width:90px"></label><button class="s sm" id="ppDel">شيل الخطة</button></div>
     <div id="ppMsg"></div>
   </div>
@@ -404,7 +404,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <div class="row"><div class="seg" id="spSeg"></div></div>
     <div class="row">
       <label class="f">عرض<select id="spGroup"><option value="fam">المنتج (عام) ← الريشيو</option><option value="item">الصنف</option><option value="fab">الخامة</option></select></label>
-      <label class="f">فلتر<select id="spFilter"><option value="all">الكل</option><option value="gap">فرق كبير بس</option><option value="planOnly">في خطتهم ومش في توقعنا</option><option value="fcOnly">في توقعنا ومش في خطتهم</option></select></label>
+      <label class="f">فلتر<select id="spFilter"><option value="all">الكل</option><option value="gap">فرق كبير بس</option><option value="planOnly">في خطتهم ومش في التوقع</option><option value="fcOnly">في التوقع ومش في خطتهم</option></select></label>
       <label class="f">الفرق الكبير أكتر من (%)<input type="number" id="spThr" value="20"></label>
       <label class="f">بحث<input id="spQ" placeholder="كود / اسم"></label>
       <button class="s" id="spExport" style="margin-top:16px">تصدير إكسل</button>
@@ -417,10 +417,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 <!-- ============ تقرير الإنتاج ============ -->
 <section class="tab" id="t-rp">
   <div class="card"><h2>تقرير المطلوب للإنتاج</h2>
-    <p class="muted">بنفس شكل تقريركم: الخامة، والصنف، ومبيعات آخر سنتين، والطلب، والمخزون (اللي يلبي الطلب والفائض)، والمطلوب للإنتاج إجمالي ومقسوم على الأرباع. التحميل بيطلع ملف واحد فيه النسختين (توقعنا وطلب المبيعات)، ولكل واحدة ملخص وتفصيل بالريشيو، وشيت مقارنة. الفترة نفسها اللي في تبويب "التوقع والعجز".</p>
+    <p class="muted">بنفس شكل تقريركم: الخامة، والصنف، ومبيعات آخر سنتين، والطلب، والمخزون (اللي يلبي الطلب والفائض)، والمطلوب للإنتاج إجمالي ومقسوم على الأرباع. التحميل بيطلع ملف واحد فيه النسختين (التوقع وطلب المبيعات)، ولكل واحدة ملخص وتفصيل بالريشيو، وشيت مقارنة. الفترة نفسها اللي في تبويب "التوقع والعجز".</p>
     <div class="row"><div class="seg" id="rpSeg"></div></div>
     <div class="row">
-      <label class="f">عرض<select id="rpMode"><option value="fc">نسخة توقعنا</option><option value="sp" id="rpModeSp">نسخة طلب المبيعات</option><option value="cmp" id="rpModeCmp">المقارنة</option></select></label>
+      <label class="f">عرض<select id="rpMode"><option value="fc">نسخة التوقع</option><option value="sp" id="rpModeSp">نسخة طلب المبيعات</option><option value="cmp" id="rpModeCmp">المقارنة</option></select></label>
       <button class="p" id="rpExport" style="margin-top:16px">تحميل التقرير (النسختين + المقارنة)</button>
     </div>
     <div id="rpTable"></div>
@@ -462,7 +462,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <div class="row"><div class="seg" id="capSeg"></div></div>
     <div class="row">
       <label class="f">المنتج المرجعي (الصنف الرئيسي)<select id="capRef"></select></label>
-      <label class="f">قارن بـ<select id="capBasis"><option value="sh">المطلوب للإنتاج (بعد المخزون وتحت التشغيل)</option><option value="fc">البيع المتوقع كله (للمقارنة بس)</option></select></label>
+      <label class="f">قارن بـ<select id="capBasis"><option value="sh">المطلوب للإنتاج — التوقع</option><option value="shsp">المطلوب للإنتاج — خطة المبيعات</option><option value="fc">البيع المتوقع كله — التوقع (للمقارنة بس)</option><option value="fcsp">طلب المبيعات كله (للمقارنة بس)</option></select></label>
       <button class="s" id="capExport" style="margin-top:16px">تصدير إكسل</button>
     </div>
     <div class="kpis" id="capKpis"></div>
@@ -1578,7 +1578,7 @@ $('#ppPct').onchange = e => { S.set.prePlanPct = Math.max(0, num(e.target.value)
 $('#ppDel').onclick = () => { if (!S.prePlan) return; S.prePlan = null; DATAVER++; save(); renderAll(); renderPrePlan(); };
 function renderPrePlan() {
   $('#ppPct').value = S.set.prePlanPct == null ? 100 : S.set.prePlanPct;
-  const pp = S.prePlan; if (!pp) { msg('#ppMsg', 'مفيش خطة — بيع لحد بداية الخطة محسوب من توقعنا.', 'inf'); return; }
+  const pp = S.prePlan; if (!pp) { msg('#ppMsg', 'مفيش خطة — بيع لحد بداية الخطة محسوب من التوقع.', 'inf'); return; }
   const P = planParams(); const ref = S.stock ? parseISO(S.stock.date) || today() : today();
   const [py, pm] = pp.month.split('-').map(Number); let plan = 0, sold = 0, rem = 0;
   const pc = ppPct(); for (const [k, q] of Object.entries(pp.items)) { plan += +q || 0; const x = S.sales[py] && S.sales[py].items[k]; const s = x && x.m ? Math.max(0, x.m[pm - 1]) : 0; sold += Math.min(s, (+q || 0) * pc); rem += Math.max(0, (+q || 0) * pc - s); }
@@ -1623,7 +1623,7 @@ function renderSpMap(sheet) {
     <label class="f">كود الصنف *${colSelect('sp_code', H, code, 1)}</label><label class="f">اسم الصنف${colSelect('sp_name', H, name)}</label></div>
     <h3>أعمدة الكميات: كل عمود يخص إيه؟</h3>
     <div class="map">${numCols.map(i => `<label class="f">${esc(H[i] || 'عمود ' + (i + 1))}<select data-spc="${i}">${T.map(([v, l]) => `<option value="${v}" ${guessTarget(H[i], HR[i]) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('') || '<span class="muted">مالقيتش أعمدة أرقام</span>'}</div>
-    <p class="muted">العمود ممكن يبقى شهر أو ربع أو سنة كاملة. الشهر بيتقارن بتوقعنا للشهر ده (من المبيعات الشهرية لو التاريخ موجود في ملف المبيعات)، والسنة بمجموع الأربع أرباع.</p>
+    <p class="muted">العمود ممكن يبقى شهر أو ربع أو سنة كاملة. الشهر بيتقارن بالتوقع للشهر ده (من المبيعات الشهرية لو التاريخ موجود في ملف المبيعات)، والسنة بمجموع الأربع أرباع.</p>
     <button class="p" id="spGo">استيراد الخطة</button>`;
   $('#spSheet').onchange = e => renderSpMap(e.target.value);
   $('#spGo').onclick = () => {
@@ -1667,7 +1667,7 @@ function renderSp() {
   const G = {};
   for (const r of R) { const k = keyF(r.it); const x = G[k] || (G[k] = {key: k, fc: {}, pv: {}, stock: 0, kids: [], it: r.it}); TG.forEach(t => { x.fc[t] = (x.fc[t] || 0) + r.fc[t]; x.pv[t] = (x.pv[t] || 0) + r.pv[t]; }); x.stock += r.stock; x.kids.push(r); }
   const tag = (f, p) => {
-    if (!f && !p) return ''; if (!f) return '<span class="tag o">في خطتهم بس</span>'; if (!p) return '<span class="tag b">في توقعنا بس</span>';
+    if (!f && !p) return ''; if (!f) return '<span class="tag o">في خطتهم بس</span>'; if (!p) return '<span class="tag b">في التوقع بس</span>';
     const d = (p - f) / f * 100; return Math.abs(d) <= thr ? `<span class="tag g">${d > 0 ? '+' : ''}${Math.round(d)}%</span>` : `<span class="tag r">${d > 0 ? '+' : ''}${Math.round(d)}%</span>`;
   };
   const cls = x => { const sf = TG.reduce((a, t) => a + x.fc[t], 0), sp = TG.reduce((a, t) => a + x.pv[t], 0); if (!sf && sp) return 'planOnly'; if (sf && !sp) return 'fcOnly'; if (sf && Math.abs((sp - sf) / sf * 100) > thr) return 'gap'; return 'ok'; };
@@ -1676,8 +1676,8 @@ function renderSp() {
   lastSp = {TG, rows, g};
   const tot = {fc: {}, pv: {}}; TG.forEach(t => { tot.fc[t] = rows.reduce((a, x) => a + x.fc[t], 0); tot.pv[t] = rows.reduce((a, x) => a + x.pv[t], 0); });
   const totF = TG.reduce((a, t) => a + tot.fc[t], 0), totP = TG.reduce((a, t) => a + tot.pv[t], 0);
-  $('#spInfo').innerHTML = `<div class="msg inf">خطة <b>${esc(SPn.file)}</b> — الإجمالي: توقعنا <b>${fmt(totF)}</b>، خطتهم <b>${fmt(totP)}</b>${totF ? ` (${totP >= totF ? '+' : ''}${Math.round((totP - totF) / totF * 100)}%)` : ''}. "عجز لو اعتمدنا خطتهم" = خطتهم − (المخزون الرئيسي + تحت الإنتاج + جاري التجهيز).</div>`;
-  const head = [g === 'item' ? 'الكود الموحد' : g === 'fab' ? 'الخامة' : 'المنتج', ...TG.flatMap(t => [[`توقعنا ${targetLabel(t)}`, 'q'], [`خطتهم ${targetLabel(t)}`, 'sh'], 'الفرق']), 'المتاح', ['عجز لو اعتمدنا خطتهم', 'sh']];
+  $('#spInfo').innerHTML = `<div class="msg inf">خطة <b>${esc(SPn.file)}</b> — الإجمالي: التوقع <b>${fmt(totF)}</b>، خطتهم <b>${fmt(totP)}</b>${totF ? ` (${totP >= totF ? '+' : ''}${Math.round((totP - totF) / totF * 100)}%)` : ''}. "عجز لو اعتمدنا خطتهم" = خطتهم − (المخزون الرئيسي + تحت الإنتاج + جاري التجهيز).</div>`;
+  const head = [g === 'item' ? 'الكود الموحد' : g === 'fab' ? 'الخامة' : 'المنتج', ...TG.flatMap(t => [[`التوقع ${targetLabel(t)}`, 'q'], [`خطتهم ${targetLabel(t)}`, 'sh'], 'الفرق']), 'المتاح', ['عجز لو اعتمدنا خطتهم', 'sh']];
   const cells = x => TG.map(t => `<td class="n">${fmt(x.fc[t])}</td><td class="n">${fmt(x.pv[t])}</td><td>${tag(x.fc[t], x.pv[t])}</td>`).join('') + `<td class="n">${fmt(x.stock)}</td><td class="n short">${fmt(Math.max(0, TG.reduce((a, t) => a + x.pv[t], 0) - x.stock))}</td>`;
   const out = [`<tr class="tot"><td>الإجمالي</td>${TG.map(t => `<td class="n">${fmt(tot.fc[t])}</td><td class="n">${fmt(tot.pv[t])}</td><td>${tag(tot.fc[t], tot.pv[t])}</td>`).join('')}<td></td><td></td></tr>`];
   for (const x of rows.slice(0, LIMIT)) {
@@ -1695,7 +1695,7 @@ $('#spTable').addEventListener('click', e => { const t = e.target.closest('tr.fa
 $('#spExport').onclick = () => {
   if (!lastSp) return; const {TG, rows, g} = lastSp;
   const line = (x, label) => [label, ...TG.flatMap(t => [r3(x.fc[t]), r3(x.pv[t]), r3(x.pv[t] - x.fc[t]), x.fc[t] ? r3((x.pv[t] - x.fc[t]) / x.fc[t] * 100) : '']), r3(x.stock), r3(Math.max(0, TG.reduce((a, t) => a + x.pv[t], 0) - x.stock))];
-  const aoa = [['البند', ...TG.flatMap(t => [`توقعنا ${targetLabel(t)}`, `خطتهم ${targetLabel(t)}`, 'الفرق', 'الفرق %']), 'المتاح', 'عجز لو اعتمدنا خطتهم']];
+  const aoa = [['البند', ...TG.flatMap(t => [`التوقع ${targetLabel(t)}`, `خطتهم ${targetLabel(t)}`, 'الفرق', 'الفرق %']), 'المتاح', 'عجز لو اعتمدنا خطتهم']];
   for (const x of rows) { aoa.push(line(x, x.key)); if (g !== 'item') x.kids.forEach(r => aoa.push(line(r, `   ↳ ${r.it.model || r.it.name} | ${r.it.ratio} | ${r.it.color} | ${r.it.u}`))); }
   download(`خطة المبيعات مقابل التوقع - ${SEGN[segState.sp]}.xlsx`, aoa, 'المقارنة');
 };
@@ -1761,7 +1761,7 @@ function renderRp() {
   if ((mode === 'sp' || mode === 'cmp') && !S.salesPlan) { $('#rpTable').innerHTML = '<div class="msg inf">ارفع خطة المبيعات الأول من تبويب "خطة المبيعات مقابل التوقع".</div>'; return; }
   if (mode === 'cmp') return renderRpCmp();
   const {P, ys, rows} = reportRows(mode, segState.rp); const G = aggReport(rows); lastRp = {P, ys};
-  const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
+  const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع';
   const CHL = chList(); const head = ['الخامة', 'الصنف', ...ys.map(y => [`مبيعات ${y}`, 'q']), ...CHL.map(c => [`${dl} ${c}`, 'q']), ...RPH(dl).map((h, i) => i === 0 ? [`${dl} الإجمالي`, 'q'] : i >= 3 && i <= 5 ? [h, 'guide'] : i === 13 ? [h, 'sh'] : i === 15 ? [h, 'need'] : h), ...P.qs.map(qi => [`مطلوب للانتاج ${qLabel(qi)}`, 'sh'])];
   const cells = x => `${x.sales.map(v => `<td class="n">${fmt(v)}</td>`).join('')}${(x.demCh || []).map(v => `<td class="n">${fmt(v)}</td>`).join('')}${RPK.map((k, i) => `<td class="n${i >= 3 && i <= 5 ? ' guide' : i === 13 ? ' short' : i === 15 ? ' need' : ''}">${fmt(x[k])}</td>`).join('')}${x.SH.map(v => `<td class="n ${v > 0.0001 ? 'short' : ''}">${fmt(v)}</td>`).join('')}`;
   const T = G.reduce((t, g) => { g.sales.forEach((v, i) => t.sales[i] += v); g.demCh.forEach((v, i) => t.demCh[i] += v); RPK.forEach(k => t[k] += g[k]); g.SH.forEach((v, i) => t.SH[i] += v); return t; }, {sales: ys.map(() => 0), demCh: CHL.map(() => 0), SH: P.qs.map(() => 0), ...Object.fromEntries(RPK.map(x => [x, 0]))});
@@ -1778,14 +1778,14 @@ function renderRpCmp() {
   const M = {}; GA.forEach(g => M[g.key] = {key: g.key, fab: g.fab, prod: g.prod, a: g}); GB.forEach(g => { (M[g.key] || (M[g.key] = {key: g.key, fab: g.fab, prod: g.prod})).b = g; });
   const rows = Object.values(M).sort((x, y) => x.fab.localeCompare(y.fab));
   const pct = (p, f) => f ? `${p >= f ? '+' : ''}${Math.round((p - f) / f * 100)}%` : (p ? 'جديد' : '-');
-  $('#rpTable').innerHTML = tableHTML(['الخامة', 'الصنف', ['الطلب — توقعنا', 'q'], ['الطلب — المبيعات', 'q'], 'الفرق', 'الفرق %', ['مطلوب للانتاج — توقعنا', 'sh'], ['مطلوب للانتاج — المبيعات', 'sh'], 'الفرق'],
+  $('#rpTable').innerHTML = tableHTML(['الخامة', 'الصنف', ['الطلب — التوقع', 'q'], ['الطلب — المبيعات', 'q'], 'الفرق', 'الفرق %', ['مطلوب للانتاج — التوقع', 'sh'], ['مطلوب للانتاج — المبيعات', 'sh'], 'الفرق'],
     rows.map(r => { const fa = r.a ? r.a.dem : 0, fb = r.b ? r.b.dem : 0, qa = r.a ? r.a.req : 0, qb = r.b ? r.b.req : 0; return `<tr><td>${esc(r.fab)}</td><td><b>${esc(r.prod)}</b></td><td class="n">${fmt(fa)}</td><td class="n">${fmt(fb)}</td><td class="n">${fmt(fb - fa)}</td><td>${pct(fb, fa)}</td><td class="n">${fmt(qa)}</td><td class="n">${fmt(qb)}</td><td class="n">${fmt(qb - qa)}</td></tr>`; }));
 }
 $('#rpTable').addEventListener('click', e => { const t = e.target.closest('tr.fam'); if (!t) return; const k = t.dataset.rp; rpOpen.has(k) ? rpOpen.delete(k) : rpOpen.add(k); renderRp(); });
 $('#rpMode').onchange = () => renderRp();
 function reportSheets(mode, seg) {
   const {P, ys, rows} = reportRows(mode, seg); const G = aggReport(rows);
-  const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع (توقعنا)';
+  const dl = mode === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع';
   const CH = chList();
   const H = [...ys.flatMap(y => [...CH.map(c => `مبيعات ${y} ${c}`), `مبيعات ${y} الإجمالي`]), ...CH.map(c => `${dl} ${c}`), ...RPH(dl).map((h, i) => i === 0 ? `${dl} الإجمالي` : h), ...P.qs.map(qi => `مطلوب للانتاج ${qLabel(qi)} (قبل الخام)`)];
   const vals = x => [...x.sales.flatMap((s, i) => [...(x.chS ? x.chS[i] : CH.map(() => 0)).map(r3), r3(s)]), ...(x.demCh || CH.map(() => 0)).map(r3), ...RPK.map(k => r3(x[k])), ...x.SH.map(r3)];
@@ -1799,11 +1799,11 @@ function reportSheets(mode, seg) {
 $('#rpExport').onclick = () => {
   const seg = segState.rp; const wb = XLSX.utils.book_new();
   const add = (name, aoa) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!views'] = [{RTL: true}]; ws['!cols'] = aoa[0].map((h, i) => ({wch: i < 2 ? 28 : 16})); XLSX.utils.book_append_sheet(wb, ws, name); };
-  const A = reportSheets('fc', seg); add('بالخامة - توقعنا', A.fabs); add('ملخص - توقعنا', A.sum); add('تفصيل - توقعنا', A.det);
+  const A = reportSheets('fc', seg); add('بالخامة - التوقع', A.fabs); add('ملخص - التوقع', A.sum); add('تفصيل - التوقع', A.det);
   if (S.salesPlan) {
     const B = reportSheets('sp', seg); add('بالخامة - طلب المبيعات', B.fabs); add('ملخص - طلب المبيعات', B.sum); add('تفصيل - طلب المبيعات', B.det);
     const M = {}; A.G.forEach(g => M[g.key] = {fab: g.fab, prod: g.prod, a: g}); B.G.forEach(g => (M[g.key] || (M[g.key] = {fab: g.fab, prod: g.prod})).b = g);
-    const cmp = [['الخامة', 'الصنف', 'الطلب - توقعنا', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - توقعنا', 'مطلوب للانتاج - المبيعات', 'الفرق']];
+    const cmp = [['الخامة', 'الصنف', 'الطلب - التوقع', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - التوقع', 'مطلوب للانتاج - المبيعات', 'الفرق']];
     Object.values(M).sort((x, y) => x.fab.localeCompare(y.fab)).forEach(r => { const fa = r.a ? r.a.dem : 0, fb = r.b ? r.b.dem : 0, qa = r.a ? r.a.req : 0, qb = r.b ? r.b.req : 0; cmp.push([r.fab, r.prod, r3(fa), r3(fb), r3(fb - fa), fa ? r3((fb - fa) / fa * 100) : '', r3(qa), r3(qb), r3(qb - qa)]); });
     add('مقارنة', cmp);
   }
@@ -2055,11 +2055,14 @@ function renderCap() {
   // الطلب
   const G = {}; const noCap = []; let totDz = 0, totDays = 0;
   const EXT = {}; let extDz = 0;
+  const useSp = basis.endsWith('sp') && S.salesPlan && S.salesPlan.items; const SPM = {};
+  if (useSp) for (const x of reportRows('sp', segState.cap).rows) SPM[x.it.u] = x;
   for (const it of itemsOfSeg(segState.cap)) {
     if (isDisc(it)) continue;
-    const r = planItem(it, P);
-    if (!routeOf(it.fabC).factory) { const q0 = basis === 'fc' ? r.F.reduce((a, b) => a + b, 0) : r.totShort + r.preShort; if (q0 > 0.0001) { const nm = S.set.tree.fabric[it.fabC] || it.fabC; EXT[nm] = (EXT[nm] || 0) + q0 * unitFactor(it.unit); extDz += q0 * unitFactor(it.unit); } continue; } // جاهز من برّه
-    const q = basis === 'fc' ? r.F.reduce((a, b) => a + b, 0) : r.totShort + r.preShort;
+    const r0 = planItem(it, P); const sx = SPM[it.u];
+    const r = useSp ? Object.assign({}, r0, {F: [sx ? sx.dem : 0], totShort: sx ? sx.req : 0, preShort: 0}) : r0;
+    if (!routeOf(it.fabC).factory) { const q0 = basis.startsWith('fc') ? r.F.reduce((a, b) => a + b, 0) : r.totShort + r.preShort; if (q0 > 0.0001) { const nm = S.set.tree.fabric[it.fabC] || it.fabC; EXT[nm] = (EXT[nm] || 0) + q0 * unitFactor(it.unit); extDz += q0 * unitFactor(it.unit); } continue; } // جاهز من برّه
+    const q = basis.startsWith('fc') ? r.F.reduce((a, b) => a + b, 0) : r.totShort + r.preShort;
     if (q <= 0.0001) continue;
     const dz = q * unitFactor(it.unit); const rates = famRates(it); const comb = Object.values(rates).reduce((a, b) => a + b, 0);
     if (!comb) { noCap.push(famKey(it)); continue; }
@@ -2077,7 +2080,7 @@ function renderCap() {
     [`${dmy(from)} → ${dmy(to)}`, `الفترة (${fmt(months)} شهر، ${Wc} يوم شغل)`],
     ...facs.map(f => [fmt(W[f.id] * (refRates[f.id] || 0)), `${f.name} فل على ${refName} (درزن) — ${fmt(refRates[f.id] || 0)}/يوم`]),
     [fmt(capRef), `المصنعين فل على ${refName} (درزن)`],
-    [fmt(totDz), basis === 'fc' ? 'البيع المتوقع (درزن)' : 'المطلوب إنتاجه بعد المخزون (درزن)'],
+    [fmt(totDz), {sh: 'المطلوب للإنتاج — التوقع (درزن)', shsp: 'المطلوب للإنتاج — خطة المبيعات (درزن)', fc: 'البيع المتوقع كله — التوقع (درزن)', fcsp: 'طلب المبيعات كله (درزن)'}[basis] || ''],
     [fmt(demandEq), `المطلوب بما يعادل ${refName} (درزن)`],
     [Math.round(util * 100) + '%', 'تحميل المصانع']
   ].map(([b, t]) => `<div class="kpi"><b>${b}</b><span>${t}</span></div>`).join(''); countUp($('#capKpis'));
@@ -2366,7 +2369,7 @@ function renderDb() {
   if (S.salesPlan) {
     const a = reportRows('fc', seg).rows, b = reportRows('sp', seg).rows;
     mkChart('chSp', {type: 'bar', data: {labels: P.qs.map(qShort), datasets: [
-      {label: 'توقعنا', data: P.qs.map((_, i) => r3(a.reduce((s2, r) => s2 + r.D[i], 0))), backgroundColor: PAL[0]},
+      {label: 'التوقع', data: P.qs.map((_, i) => r3(a.reduce((s2, r) => s2 + r.D[i], 0))), backgroundColor: PAL[0]},
       {label: 'خطة المبيعات', data: P.qs.map((_, i) => r3(b.reduce((s2, r) => s2 + r.D[i], 0))), backgroundColor: PAL[1]}]}});
     $('#chSpNote').textContent = '';
   } else { if (CH.chSp) { CH.chSp.destroy(); delete CH.chSp; } $('#chSpNote').textContent = 'ارفع خطة المبيعات من تبويب "خطة المبيعات مقابل التوقع" عشان الرسم ده يظهر.'; }
@@ -2381,9 +2384,9 @@ const PAGES = {
   sales: ['المبيعات', 'ارفع مبيعات كل سنة وراجع فك الأكواد'],
   stock: ['المخزون', 'لقطة المخزون، وملخصه بالقسم والمنتج'],
   supply: ['تحت الإنتاج وجاري التصنيع', 'ملف التصنيع، والتعديلات اليدوية على الكميات'],
-  sp: ['خطة المبيعات مقابل التوقع', 'قارن طلب إدارة المبيعات بتوقعنا'],
+  sp: ['خطة المبيعات مقابل التوقع', 'قارن طلب إدارة المبيعات بالتوقع'],
   plan: ['التوقع والعجز', 'توقع كل ربع، والمتاح، والعجز، وميعاد طلب الخام'],
-  rp: ['تقرير الإنتاج', 'المطلوب للإنتاج بنسخة توقعنا ونسخة المبيعات'],
+  rp: ['تقرير الإنتاج', 'المطلوب للإنتاج بنسخة التوقع ونسخة المبيعات'],
   fab: ['الخامات والمواعيد', 'عجز كل خامة، والخام الجاي، وإمتى يوصل'],
   cap: ['طاقات المصانع', 'طاقة المصنعين مقابل البيع المتوقع'],
   sch: ['جدولة الإنتاج', 'أوامر الإنتاج على المصانع بالشهر'],
