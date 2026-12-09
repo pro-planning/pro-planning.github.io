@@ -1294,6 +1294,8 @@ function twinKeys(key) {
   return out;
 }
 const isDisc = it => { const D = S.set.discontinued || []; return D.includes(it.fabC) || D.includes(it.fabC + ':' + it.color); }; // خامة كلها، أو خامة:لون
+const isDiscFc = it => { const D = S.set.discFc || []; return D.includes(it.fabC) || D.includes(it.fabC + ':' + it.color); }; // تصفية في التوقع بس: لو خطة المبيعات طلبتها تتصنع
+const isDiscM = (it, mode) => isDisc(it) || (mode !== 'sp' && isDiscFc(it));
 function planItem(it, P) {
   const seg = it.seg; const qs = P.qs;
   const F = qs.map(qi => forecast(it.u, qi, seg));
@@ -1315,7 +1317,7 @@ function planItem(it, P) {
   const sf = (+S.set.safety || 0) / 100;
   const SH = []; let cum = 0, ordered = 0, first = -1;
   F.forEach((f, i) => { cum += f; const need = cum + sf * f; const sh = Math.max(0, need - avail - ordered); SH.push(sh); ordered += sh; if (sh > 0.0001 && first < 0) first = i; });
-  const disc = isDisc(it);
+  const disc = isDiscM(it, 'fc'); const discHard = isDisc(it);
   if (disc) { SH.fill(0); first = -1; }
   const totShort = SH.reduce((a, b) => a + b, 0);
   const r = routeOf(it.fabC); const rd = routeDays(r);
@@ -1327,7 +1329,7 @@ function planItem(it, P) {
     const arr = parseISO(fabArr(it.fabC).date);
     if (arr) { const whArr = addDays(arr, rd.post); catches = whArr <= ready; eta = whArr; }
   }
-  return {it, disc, F, stock, up: m.up, inc: m.inc, altIn, pre, preShort: disc ? 0 : preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
+  return {it, disc, discHard, F, stock, up: m.up, inc: m.inc, altIn, pre, preShort: disc ? 0 : preShort, preShortHard: discHard ? 0 : preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
 }
 function itemsOfSeg(seg) { return Object.values(S.items).filter(it => it.seg !== 'excl' && (seg === 'all' || it.seg === seg)); }
 const GROUPS = {
@@ -1745,7 +1747,7 @@ function reportRows(mode, seg) {
     const shT = share.reduce((a, b) => a + b, 0);
     const avail = Math.max(0, base.avail); if (!dem && !avail && !sales.some(Boolean)) continue;
     const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
-    SH[0] += base.preShort; if (base.disc) SH.fill(0); // خامات التصفية: مفيش إنتاج
+    SH[0] += mode === 'sp' ? base.preShortHard : base.preShort; if (mode === 'sp' ? base.discHard : base.disc) SH.fill(0); // خامات التصفية: مفيش إنتاج
     out.push({it, sales, chS, demCh: CH.map((c, ci) => dem * (shT ? share[ci] / shT : ci === 0 ? 1 : 0)), dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
       stock: base.stock, stPre: Math.min(Math.max(0, base.stock), base.pre), stCover: Math.min(Math.max(0, base.stock - base.pre), dem), stExcess: Math.max(0, base.stock - base.pre - dem), done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
   }
@@ -1824,7 +1826,7 @@ function capSheet(seg) {
   const calc = mode => {
     const o = {dz: P.qs.map(() => 0), days: P.qs.map(() => 0), ext: 0, noCap: 0, sales: 0, G: {}};
     for (const r of reportRows(mode, seg).rows) {
-      const it = r.it; if (isDisc(it)) continue; const uf = unitFactor(it.unit); const tot = r.SH.reduce((x, y) => x + y, 0) * uf;
+      const it = r.it; if (isDiscM(it, mode)) continue; const uf = unitFactor(it.unit); const tot = r.SH.reduce((x, y) => x + y, 0) * uf;
       if (!routeOf(it.fabC).factory) { o.ext += tot; continue; }
       const rates = famRates(it); const comb = Object.values(rates).reduce((x, y) => x + y, 0); if (!comb) { o.noCap += tot; continue; }
       o.sales += r.dem * uf; if (tot <= 0.0001) continue;
@@ -1872,6 +1874,14 @@ $('#rpExport').onclick = () => {
     const cmp = [['الخامة', 'الصنف', 'الطلب - التوقع', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - التوقع', 'مطلوب للانتاج - المبيعات', 'الفرق']];
     Object.values(M).sort((x, y) => x.fab.localeCompare(y.fab)).forEach(r => { const fa = r.a ? r.a.dem : 0, fb = r.b ? r.b.dem : 0, qa = r.a ? r.a.req : 0, qb = r.b ? r.b.req : 0; cmp.push([r.fab, r.prod, r3(fa), r3(fb), r3(fb - fa), fa ? r3((fb - fa) / fa * 100) : '', r3(qa), r3(qb), r3(qb - qa)]); });
     add('مقارنة', cmp);
+    // مقارنة بالخامة: مجموع شيت المقارنة لكل خامة
+    const FB = {}; Object.values(M).forEach(r => { const k = r.fab; const x = FB[k] || (FB[k] = {fab: k, fabC: (r.a || r.b).fabC, n: 0, fa: 0, fb: 0, qa: 0, qb: 0}); x.n++; x.fa += r.a ? r.a.dem : 0; x.fb += r.b ? r.b.dem : 0; x.qa += r.a ? r.a.req : 0; x.qb += r.b ? r.b.req : 0; });
+    const tag = c => { const it = {fabC: c, color: ''}; return isDisc(it) ? 'تصفية' : isDiscFc(it) ? 'تصفية في التوقع' : ''; };
+    const rowsF = Object.values(FB).map(x => ({...x, t: tag(x.fabC)})).sort((p, q) => (!!p.t - !!q.t) || (q.fa - p.fa));
+    const T2 = rowsF.reduce((s, x) => { ['n', 'fa', 'fb', 'qa', 'qb'].forEach(k => s[k] += x[k]); return s; }, {n: 0, fa: 0, fb: 0, qa: 0, qb: 0});
+    add('مقارنة بالخامة', [['الخامة', 'عدد المنتجات', 'الطلب - التوقع', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - التوقع', 'مطلوب للانتاج - المبيعات', 'الفرق', 'تصفية؟'],
+      ...rowsF.map(x => [x.fab, x.n, r3(x.fa), r3(x.fb), r3(x.fb - x.fa), x.fa ? r3((x.fb - x.fa) / x.fa) : '', r3(x.qa), r3(x.qb), r3(x.qb - x.qa), x.t]),
+      ['الإجمالي', T2.n, r3(T2.fa), r3(T2.fb), r3(T2.fb - T2.fa), T2.fa ? r3((T2.fb - T2.fa) / T2.fa) : '', r3(T2.qa), r3(T2.qb), r3(T2.qb - T2.qa), '']]);
   }
   try { add('طاقات المصانع', capSheet(seg)); } catch (e) { console.error(e); }
   try { const CV = coverage(seg); const dd = d => d ? dmyG(d) : 'بعد ' + dmyG(CV.end);
@@ -2133,7 +2143,7 @@ function coverage(seg) {
   const months = []; for (let d = new Date(T.getFullYear(), T.getMonth(), 1); d <= end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push({a: new Date(Math.max(d, T)), b: new Date(Math.min(new Date(d.getFullYear(), d.getMonth() + 1, 0), end))});
   const F = {};
   const g = fc => F[fc] || (F[fc] = {fabC: fc, fab: S.set.tree.fabric[fc] || fc, stock: 0, done: 0, now: 0, next: 0, raw: 0, dem: months.map(() => 0)});
-  for (const it of itemsOfSeg(seg)) { if (!it.fabC || isDisc(it) || !/^\d\d$/.test(it.fabC)) continue; const x = g(it.fabC); const uf = unitFactor(it.unit); x.stock += Math.max(0, stockOf(it.u)) * uf; months.forEach((m, i) => x.dem[i] += forecastPeriod(it.u, m.a, m.b, it.seg) * uf); }
+  for (const it of itemsOfSeg(seg)) { if (!it.fabC || isDiscM(it, 'fc') || !/^\d\d$/.test(it.fabC)) continue; const x = g(it.fabC); const uf = unitFactor(it.unit); x.stock += Math.max(0, stockOf(it.u)) * uf; months.forEach((m, i) => x.dem[i] += forecastPeriod(it.u, m.a, m.b, it.seg) * uf); }
   if (S.supply) for (const r of S.supply.rows) { const fc = supFab(r); if (!fc || !F[fc]) continue; const x = F[fc]; if (r.kind === 'raw') x.raw += r.qty; else if (r.kind === 'done') x.done += r.qty; else x[r.when === 'next' ? 'next' : 'now'] += r.qty; }
   const until = L => { let c = 0; for (let i = 0; i < months.length; i++) { const d = F0.dem[i]; if (c + d >= L) { const m = months[i]; const f = d ? (L - c) / d : 0; return addDays(m.a, Math.round((m.b - m.a) / DAY * f)); } c += d; } return null; };
   let F0; const out = Object.values(F).filter(x => x.dem.some(v => v > 0.5) || x.raw || x.next).map(x => { F0 = x; const l1 = x.stock + x.done + x.now, l2 = l1 + x.next, l3 = l2 + x.raw; return {...x, tot: x.dem.reduce((p, q) => p + q, 0), l1, l2, l3, d1: until(l1), d2: until(l2), d3: until(l3)}; });
@@ -2161,7 +2171,7 @@ function renderCap() {
   const useSp = basis.endsWith('sp') && S.salesPlan && S.salesPlan.items; const SPM = {};
   if (useSp) for (const x of reportRows('sp', segState.cap).rows) SPM[x.it.u] = x;
   for (const it of itemsOfSeg(segState.cap)) {
-    if (isDisc(it)) continue;
+    if (isDiscM(it, useSp ? 'sp' : 'fc')) continue;
     const r0 = planItem(it, P); const sx = SPM[it.u];
     const r = useSp ? Object.assign({}, r0, {F: [sx ? sx.dem : 0], totShort: sx ? sx.req : 0, preShort: 0}) : r0;
     if (!routeOf(it.fabC).factory) { const q0 = basis.startsWith('fc') ? r.F.reduce((a, b) => a + b, 0) : r.totShort + r.preShort; if (q0 > 0.0001) { const nm = S.set.tree.fabric[it.fabC] || it.fabC; EXT[nm] = (EXT[nm] || 0) + q0 * unitFactor(it.unit); extDz += q0 * unitFactor(it.unit); } continue; } // جاهز من برّه
@@ -2216,13 +2226,15 @@ function renderDisc() {
   const fabs = [...new Set(Object.values(S.items).map(i => i.fabC).filter(f => /^\d\d$/.test(f)))].sort();
   const colors = [...new Set(Object.values(S.items).map(i => i.color).filter(Boolean))];
   const part = D.filter(x => x.includes(':'));
-  el.innerHTML = '<div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-disc="${f}" ${D.includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>'
+  const DF = S.set.discFc || [];
+  el.innerHTML = '<h3>تصفية في كل حاجة (مفيش إنتاج خالص)</h3><div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-disc="${f}" ${D.includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>'
+    + '<h3>تصفية في التوقع بس</h3><p class="muted">التوقع مش هيطلع عليها إنتاج، بس لو خطة المبيعات طلبتها، نسخة المبيعات بتحسب إنتاجها.</p><div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-discfc="${f}" ${DF.includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>'
     + `<h3>لون معين بس من خامة</h3><div class="row">${part.map(x => { const [f, c] = x.split(':'); return `<span class="tag b">${esc(S.set.tree.fabric[f] || f)} — ${esc(c)} <button class="x-btn" data-undisc="${esc(x)}" aria-label="شيل">✕</button></span>`; }).join(' ') || '<span class="muted">مفيش</span>'}</div>
     <div class="row"><select id="discF">${fabs.map(f => `<option value="${f}">${f} ${esc(S.set.tree.fabric[f] || '')}</option>`).join('')}</select><select id="discC">${colors.map(c => `<option>${esc(c)}</option>`).join('')}</select><button class="s sm" id="discAdd">+ ضيف</button></div>`;
   $('#discAdd').onclick = () => { const x = $('#discF').value + ':' + $('#discC').value; const D2 = new Set(S.set.discontinued || []); D2.add(x); S.set.discontinued = [...D2].sort(); save(); renderDisc(); renderAll(); };
   el.querySelectorAll('[data-undisc]').forEach(b => b.onclick = () => { S.set.discontinued = (S.set.discontinued || []).filter(x => x !== b.dataset.undisc); save(); renderDisc(); renderAll(); });
 }
-$('#sDisc') && $('#sDisc').addEventListener('change', e => { const f = e.target.dataset.disc; if (!f) return; const D = new Set(S.set.discontinued || []); e.target.checked ? D.add(f) : D.delete(f); S.set.discontinued = [...D].sort(); save(); });
+$('#sDisc') && $('#sDisc').addEventListener('change', e => { if (e.target.dataset.discfc) { const D2 = new Set(S.set.discFc || []); e.target.checked ? D2.add(e.target.dataset.discfc) : D2.delete(e.target.dataset.discfc); S.set.discFc = [...D2].sort(); save(); renderAll(); return; } const f = e.target.dataset.disc; if (!f) return; const D = new Set(S.set.discontinued || []); e.target.checked ? D.add(f) : D.delete(f); S.set.discontinued = [...D].sort(); save(); });
 function renderFamRules() {
   calcFamVar(); const R = S.set.famRules || (S.set.famRules = {});
   const fabs = Object.keys(FAMVAR).filter(f => /^\d\d$/.test(f)).sort();
@@ -2311,6 +2323,7 @@ $('#wipeAll').onclick = () => { if (confirm('مسح كل المبيعات وال
 
 function migrate() {
   const st = S.set, D = defSettings();
+  if (!st.mig1209b) { st.discFc = [...new Set([...(st.discFc || []), '68','26','69','73','70','61','35','75','76','37','30','28','27','05','03','43','10','71','14','24','65','15','63','38','60','31','17','19','20','18','21','44','62','40','25','80'])].sort(); st.mig1209b = 1; } // قائمة إسلام 9/12: تصفية في التوقع
   if (!st.mig1209 && S.items && Object.keys(S.items).length) { // قرار 9/12/2026: لمعة سادة ورويال أبيض تصفية، ومودال تويل و ORIGINAL MORCCO جاهز من الهند
     const Dd = new Set(st.discontinued || []); Dd.add('61'); Dd.add('37:ابيض'); st.discontinued = [...Dd].sort();
     S.fabPlan = S.fabPlan || {}; for (const f of ['81', '67']) S.fabPlan[f] = Object.assign({}, S.fabPlan[f], {route: 'rdy'});
