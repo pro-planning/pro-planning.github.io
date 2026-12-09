@@ -472,6 +472,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <h3>حسب المنتج</h3>
     <div id="capTable"></div>
   </div>
+  <div class="card"><h2>التغطية: المتاح يكفي البيع لحد إمتى؟</h2>
+    <div id="capCover"></div>
+  </div>
 </section>
 
 <!-- ============ خطة الإنتاج ============ -->
@@ -1105,12 +1108,12 @@ $('#supFile').addEventListener('change', async e => {
   const out = [];
   for (let r = hr + 1; r < rows.length; r++) {
     const R = rows[r] || []; const v = i => i >= 0 ? R[i] : null; const qty = num(v(C.q)); if (!qty) continue;
-    const st = String(v(C.st) ?? '').trim(); const kind = /خام/.test(st) ? 'raw' : /تام/.test(st) ? 'done' : 'prod';
+    const st = String(v(C.st) ?? '').trim(); const kind = /خام/.test(st) ? 'raw' : /تام/.test(st) ? 'done' : 'prod'; const when = kind !== 'prod' ? '' : /بداي|الجديد|2027|القادم/.test(st) ? 'next' : 'now'; // تحت الإنتاج: بيكمل في السنة الجديدة ولا بيخلص قبلها
     let sl = String(v(C.sl) ?? '').trim(); sl = /نص|S\/S/i.test(sl) ? 'نص كم' : /طويل|L\/S/i.test(sl) ? 'كم طويل' : '';
     let wd = String(v(C.wd) ?? '').trim(); wd = !wd ? '' : /عادي|عادى|NOR/i.test(wd) ? 'NOR' : (wd.match(/\d+/) || [''])[0];
     let emb = String(v(C.emb) ?? '').trim(); emb = /مطرز/.test(emb) ? 'مطرز' : /عادي|عادى/.test(emb) ? 'عادي' : '';
     const d = parseDate(v(C.dt)); const code = cleanCode(v(C.code));
-    out.push({kind, st, fac: String(v(C.fac) ?? '').trim(), fab: String(v(C.fab) ?? '').trim(), code: /^\d{11,}$/.test(code) ? code : '', pre: /^\d{3,10}$/.test(code) ? code : '', sl, ra: String(v(C.ra) ?? '').trim().toUpperCase(), wd, emb, color: String(v(C.color) ?? '').trim(), qty, date: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '', note: String(v(C.note) ?? '').trim()});
+    out.push({kind, st, fac: String(v(C.fac) ?? '').trim(), fab: String(v(C.fab) ?? '').trim(), code: /^\d{11,}$/.test(code) ? code : '', pre: /^\d{3,10}$/.test(code) ? code : '', sl, ra: String(v(C.ra) ?? '').trim().toUpperCase(), wd, emb, color: String(v(C.color) ?? '').trim(), when, qty, date: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '', note: String(v(C.note) ?? '').trim()});
   }
   for (const [k, it] of Object.entries(S.items)) if (it.fixed && it.src && it.src.supplyNew) delete S.items[k];
   S.supply = {file: f.name, at: new Date().toISOString(), rows: out}; SUPSIG = '';
@@ -1829,20 +1832,25 @@ function capSheet(seg) {
   const capQ = QS.map(q => facs.reduce((s, f) => s + q.W[f.id] * (refRates[f.id] || 0), 0)); const capT = capQ.reduce((x, y) => x + y, 0);
   const sum = v => v.reduce((x, y) => x + y, 0); const pct = (d, w) => w ? Math.round(d / w * 1000) / 10 : 0; const months = (P.qs.length * 3);
   const eqA = A.days.map(d => d * refComb), eqB = B ? B.days.map(d => d * refComb) : null;
+  const BK = bookedLoad(); const nxQ = QS.map(() => 0);
+  for (const f of facs) { const o = BK.F[f.id]; let left = o.days; QS.forEach((q, i) => { const t = Math.min(left, q.W[f.id]); left -= t; nxQ[i] += o.days ? o.dz * t / o.days : 0; }); }
+  const nxT = sum(nxQ); const rqA = A.dz.map((v, i) => v + nxQ[i]), rqB = B ? B.dz.map((v, i) => v + nxQ[i]) : null;
   const aoa = [['طاقات المصانع وإشغالها — المطلوب للإنتاج بعد المخزون وتحت التشغيل', '', ''], ['البند', 'التوقع', B ? 'خطة المبيعات' : ''],
     ['الفترة', `${dmy(QS[0].a)} → ${dmy(QS[QS.length - 1].b)}`, ''],
     [`طاقة المصانع (درزن ${refName})`, r3(capT), B ? r3(capT) : ''],
     ...facs.map(f => [`   منها ${f.name} (${sum(QS.map(q => q.W[f.id]))} يوم شغل من غير الجمعة والأعياد)`, r3(sum(QS.map(q => q.W[f.id] * (refRates[f.id] || 0)))), B ? r3(sum(QS.map(q => q.W[f.id] * (refRates[f.id] || 0)))) : '']),
     ['البيع المتوقع كله (درزن)', r3(A.sales), B ? r3(B.sales) : ''],
-    ['المطلوب للتشغيل = البيع − المتوفر (مخزون + تحت التشغيل) (درزن)', r3(sum(A.dz)), B ? r3(sum(B.dz)) : ''],
-    ['الطاقة العاطلة = الطاقة − المطلوب للتشغيل (درزن)', r3(capT - sum(A.dz)), B ? r3(capT - sum(B.dz)) : ''],
-    ['الطاقة العاطلة بالشهور', r3((capT - sum(A.dz)) / capT * months), B ? r3((capT - sum(B.dz)) / capT * months) : ''],
+    ['النواقص = البيع − المتوفر (مخزون + تام + تحت الإنتاج) (درزن)', r3(sum(A.dz)), B ? r3(sum(B.dz)) : ''],
+    ['+ تحت الإنتاج اللي هيكمل في السنة الجديدة (بياخد من طاقتها) (درزن)', r3(nxT), B ? r3(nxT) : ''],
+    ['المطلوب للتشغيل في الخطة (درزن)', r3(sum(rqA)), B ? r3(sum(rqB)) : ''],
+    ['الطاقة العاطلة = الطاقة − المطلوب للتشغيل (درزن)', r3(capT - sum(rqA)), B ? r3(capT - sum(rqB)) : ''],
+    ['الطاقة العاطلة بالشهور', r3((capT - sum(rqA)) / capT * months), B ? r3((capT - sum(rqB)) / capT * months) : ''],
     ['إشغال المصانع % (بأيام الشغل لكل منتج)', pct(sum(eqA), capT), B ? pct(sum(eqB), capT) : ''],
     ['جاهز من برّه — الهند (مش على مصانعنا)', r3(A.ext), B ? r3(B.ext) : ''],
     ['منتجات مالهاش طاقة متسجلة (مش محسوبة)', r3(A.noCap), B ? r3(B.noCap) : ''],
     [], ['الربع', 'أيام شغل', `طاقة المصانع (درزن ${refName})`, 'المطلوب للتشغيل — التوقع', 'الطاقة العاطلة — التوقع', ...(B ? ['المطلوب للتشغيل — خطة المبيعات', 'الطاقة العاطلة — خطة المبيعات'] : [])],
-    ...QS.map((q, i) => [qLabel(q.qi), Wq[i], r3(capQ[i]), r3(A.dz[i]), r3(capQ[i] - A.dz[i]), ...(B ? [r3(B.dz[i]), r3(capQ[i] - B.dz[i])] : [])]),
-    ['الإجمالي', Wt, r3(capT), r3(sum(A.dz)), r3(capT - sum(A.dz)), ...(B ? [r3(sum(B.dz)), r3(capT - sum(B.dz))] : [])],
+    ...QS.map((q, i) => [qLabel(q.qi), Wq[i], r3(capQ[i]), r3(rqA[i]), r3(capQ[i] - rqA[i]), ...(B ? [r3(rqB[i]), r3(capQ[i] - rqB[i])] : [])]),
+    ['الإجمالي', Wt, r3(capT), r3(sum(rqA)), r3(capT - sum(rqA)), ...(B ? [r3(sum(rqB)), r3(capT - sum(rqB))] : [])],
     [], ['المنتج', 'المصانع', 'طاقة المصنعين/يوم (درزن)', 'المطلوب — التوقع', 'أيام — التوقع', ...(B ? ['المطلوب — خطة المبيعات', 'أيام — خطة المبيعات'] : [])],
     ...[...new Set([...Object.keys(A.G), ...(B ? Object.keys(B.G) : [])])].map(k => { const a = A.G[k] || {}, b = B ? B.G[k] || {} : {}; const g = A.G[k] || b; return [k, (g.facs || []).map(id => (facById(id) || {}).name).join(' + '), r3(g.rate || 0), r3(a.dz || 0), r3(a.days || 0), ...(B ? [r3(b.dz || 0), r3(b.days || 0)] : [])]; }).sort((x, y) => y[4] - x[4]),
     [], ['ملحوظة: الطاقة محسوبة على المنتج المرجعي. المطلوب للتشغيل = البيع المتوقع − المتوفر (المخزون + تحت التشغيل + التام في المصانع). الطاقة العاطلة = الطاقة − المطلوب للتشغيل. أيام الشغل من غير الجمعة والأعياد والإجازات الرسمية لكل مصنع. خامات التصفية مش محسوبة.']];
@@ -1860,6 +1868,9 @@ $('#rpExport').onclick = () => {
     add('مقارنة', cmp);
   }
   try { add('طاقات المصانع', capSheet(seg)); } catch (e) { console.error(e); }
+  try { const CV = coverage(seg); const dd = d => d ? dmyG(d) : 'بعد ' + dmyG(CV.end);
+    add('التغطية', [['الخامة', 'البيع المتوقع لحد آخر الخطة', 'مخزون + تام + بيخلص في 2026', 'يكفي لحد', '+ تحت الإنتاج في السنة الجديدة', 'يكفي لحد', '+ الخام اللي في الطريق', 'يكفي لحد'],
+      ...CV.rows.map(x => [x.fab, r3(x.tot), r3(x.l1), dd(x.d1), r3(x.next), x.next ? dd(x.d2) : '', r3(x.raw), x.raw ? dd(x.d3) : '']), [], [`من تاريخ المخزون ${dmyG(CV.T)}. التغطية على مستوى الخامة كلها (بتفترض إن المتاح في الريشيوهات والألوان المطلوبة).`]]); } catch (e) { console.error(e); }
   wb.Workbook = {Views: [{RTL: true}]};
   XLSX.writeFile(wb, `تقرير الإنتاج - ${SEGN[seg]} - ${qShort(planParams().start)}.xlsx`);
 };
@@ -2095,7 +2106,7 @@ function bookedLoad() {
   const out = {}; S.set.factories.forEach(f => out[f.id] = {days: 0, dz: 0, rows: []}); const unk = [];
   if (!S.supply) return {F: out, unk};
   for (const r of S.supply.rows) {
-    if (r.kind !== 'prod') continue; const f = facById(facOfText(r.fac)); if (!f) { unk.push(r); continue; }
+    if (r.kind !== 'prod' || r.when !== 'next') continue; const f = facById(facOfText(r.fac)); if (!f) { unk.push(r); continue; }
     let fabC = '', emb = r.emb || '';
     if (r.code) { const it = S.items[keyOf(r.code, '', '')]; if (it) { fabC = it.fabC; emb = emb || embKind(it); } }
     if (!fabC) { const al = lines(S.set.supAlias || '').map(l => l.split('=').map(x => x.trim())).find(([k]) => k && normAr(r.fab) === normAr(k)); fabC = al ? al[1].slice(1, 3) : fabCodeByName(r.fab); }
@@ -2105,8 +2116,22 @@ function bookedLoad() {
   }
   // اللي يتخلص قبل بداية الخطة (من النهارده لآخر يوم قبلها) مش بياخد من طاقة الخطة
   const P = planParams(); const T = today(); const end = addDays(qStart(P.start), -1);
-  for (const f of S.set.factories) { const o = out[f.id]; o.pre = end >= T ? Math.min(o.days, workDays(f, T, end)) : 0; o.daysIn = o.days - o.pre; o.dzIn = o.days ? o.dz * o.daysIn / o.days : 0; }
+  for (const f of S.set.factories) { const o = out[f.id]; o.pre = 0; o.daysIn = o.days; o.dzIn = o.dz; } // ده بيتنتج من أول السنة الجديدة
   return {F: out, unk};
+}
+
+function supFab(r) { if (r.code) { const it = S.items[keyOf(r.code, '', '')]; if (it && it.fabC) return it.fabC; } const al = lines(S.set.supAlias || '').map(l => l.split('=').map(x => x.trim())).find(([k]) => k && normAr(r.fab) === normAr(k)); return al ? al[1].slice(1, 3) : fabCodeByName(r.fab); }
+// ===== التغطية: المتاح بيكفي البيع المتوقع لحد إمتى، بالخامة =====
+function coverage(seg) {
+  const T = S.stock ? parseISO(S.stock.date) || today() : today(); const P = planParams(); const end = qEnd(P.qs[P.qs.length - 1]);
+  const months = []; for (let d = new Date(T.getFullYear(), T.getMonth(), 1); d <= end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push({a: new Date(Math.max(d, T)), b: new Date(Math.min(new Date(d.getFullYear(), d.getMonth() + 1, 0), end))});
+  const F = {};
+  const g = fc => F[fc] || (F[fc] = {fabC: fc, fab: S.set.tree.fabric[fc] || fc, stock: 0, done: 0, now: 0, next: 0, raw: 0, dem: months.map(() => 0)});
+  for (const it of itemsOfSeg(seg)) { if (!it.fabC || isDisc(it) || !/^\d\d$/.test(it.fabC)) continue; const x = g(it.fabC); const uf = unitFactor(it.unit); x.stock += Math.max(0, stockOf(it.u)) * uf; months.forEach((m, i) => x.dem[i] += forecastPeriod(it.u, m.a, m.b, it.seg) * uf); }
+  if (S.supply) for (const r of S.supply.rows) { const fc = supFab(r); if (!fc || !F[fc]) continue; const x = F[fc]; if (r.kind === 'raw') x.raw += r.qty; else if (r.kind === 'done') x.done += r.qty; else x[r.when === 'next' ? 'next' : 'now'] += r.qty; }
+  const until = L => { let c = 0; for (let i = 0; i < months.length; i++) { const d = F0.dem[i]; if (c + d >= L) { const m = months[i]; const f = d ? (L - c) / d : 0; return addDays(m.a, Math.round((m.b - m.a) / DAY * f)); } c += d; } return null; };
+  let F0; const out = Object.values(F).filter(x => x.dem.some(v => v > 0.5) || x.raw || x.next).map(x => { F0 = x; const l1 = x.stock + x.done + x.now, l2 = l1 + x.next, l3 = l2 + x.raw; return {...x, tot: x.dem.reduce((p, q) => p + q, 0), l1, l2, l3, d1: until(l1), d2: until(l2), d3: until(l3)}; });
+  return {T, end, months, rows: out.sort((p, q) => q.tot - p.tot)};
 }
 
 let lastCap = null;
@@ -2145,7 +2170,8 @@ function renderCap() {
   const Wc = Math.max(...facs.map(f => W[f.id]));
   const capRef = facs.reduce((a, f) => a + W[f.id] * (refRates[f.id] || 0), 0);
   const demandEq = totDays * refComb; const bookEq = 0;
-  const util = capRef ? demandEq / capRef : 0; const idleDz = capRef - totDz;
+  const BK = bookedLoad(); const nextDz = facs.reduce((s, f) => s + BK.F[f.id].dz, 0); const nextEq = facs.reduce((s, f) => s + Math.min(BK.F[f.id].days, W[f.id]) * (refRates[f.id] || 0), 0);
+  const util = capRef ? (demandEq + nextEq) / capRef : 0; const idleDz = capRef - totDz - nextDz;
   const monthsNeed = util * months; const idle = months - monthsNeed;
   lastCap = {P, G, totDz, totDays, salesDz, idleDz, Wc, capRef, demandEq, util, months, monthsNeed, idle, ref, refRates, refComb, from, to, W, basis};
   const refName = ref ? `${S.set.tree.fabric[ref.fab] || ref.fab}${ref.emb && ref.emb !== '*' ? ' ' + ref.emb : ''}` : '-';
@@ -2153,7 +2179,7 @@ function renderCap() {
   $('#capKpis').innerHTML = [
     [fmt(capRef), `طاقة المصانع (درزن) — ${facs.map(f => `${f.name.replace('مصنع ', '')} ${fmt(W[f.id] * (refRates[f.id] || 0))}`).join(' + ')}`],
     [fmt(salesDz), `البيع المتوقع كله — ${vName} (درزن)`],
-    [fmt(totDz), 'المطلوب للتشغيل = البيع − المتوفر (مخزون + تحت التشغيل) (درزن)'],
+    [fmt(totDz + nextDz), `المطلوب للتشغيل في الخطة = النواقص ${fmt(totDz)} + تحت الإنتاج اللي هيكمل في السنة الجديدة ${fmt(nextDz)} (درزن)`],
     [fmt(idleDz), `الطاقة العاطلة = الطاقة − المطلوب للتشغيل (درزن) ≈ ${fmt(capRef ? idleDz / capRef * months : 0)} شهر`]
   ].map(([b, t], i) => `<div class="kpi${i === 3 ? (idleDz >= 0 ? ' good' : ' bad') : ''}"><b>${b}</b><span>${t}</span></div>`).join(''); countUp($('#capKpis'));
   $('#capNote').innerHTML = `الفترة ${dmy(from)} → ${dmy(to)} (${Wc} يوم شغل، من غير الجمعة والأعياد). الطاقة محسوبة على ${refName} (${fmt(refComb)} درزن/يوم للمصنعين). خامات التصفية والجاهز من الهند مش محسوبين.`;
@@ -2163,6 +2189,9 @@ function renderCap() {
   else verdict = `<div class="msg err"><b>المطلوب للتشغيل أكبر من طاقة المصانع بـ ${fmt(-idleDz)} درزن ≈ ${fmt(-idleM)} شهر.</b> محتاج تصنيع خارجي أو جاهز.</div>`;
   $('#capVerdict').innerHTML = verdict + (extDz > 0.5 ? `<div class="msg inf">جاهز من برّه (مش على مصانعنا): <b>${fmt(extDz)} درزن</b> — ${Object.entries(EXT).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${esc(k)} ${fmt(v)}`).join('، ')}</div>` : '') + (noCap.length ? `<div class="msg inf">منتجات عليها طلب ومالهاش طاقة متسجلة (مش محسوبة): ${[...new Set(noCap)].slice(0, 12).join('، ')}</div>` : '');
   const rows = Object.values(G).sort((a, b) => b.days - a.days);
+  const CV = coverage(segState.cap); const dd = d => d ? dmyG(d) : `بعد ${dmyG(CV.end)}`;
+  $('#capCover').innerHTML = CV.rows.length ? tableHTML(['الخامة', 'البيع المتوقع لحد آخر الخطة', 'مخزون + تام + بيخلص في 2026', 'يكفي لحد', '+ تحت الإنتاج في السنة الجديدة', 'يكفي لحد', '+ الخام اللي في الطريق', 'يكفي لحد'],
+    CV.rows.map(x => `<tr><td>${esc(x.fab)}</td><td class="n">${fmt(x.tot)}</td><td class="n">${fmt(x.l1)}</td><td>${dd(x.d1)}</td><td class="n">${x.next ? fmt(x.next) : '-'}</td><td>${x.next ? dd(x.d2) : '-'}</td><td class="n">${x.raw ? fmt(x.raw) : '-'}</td><td>${x.raw ? dd(x.d3) : '-'}</td></tr>`)) + `<p class="muted">من تاريخ المخزون ${dmyG(CV.T)}. البيع بالشهور من التوقع. التغطية على مستوى الخامة كلها، يعني بتفترض إن المتاح في الريشيوهات والألوان المطلوبة.</p>` : '';
   $('#capTable').innerHTML = rows.length ? tableHTML(['المنتج', 'أصناف', 'درازن', 'المصانع', 'طاقة المصنعين/يوم (درزن)', 'أيام شغل', 'من طاقة الفترة', 'يعادل درازن ' + refName],
     [`<tr class="tot"><td>الإجمالي</td><td></td><td class="n">${fmt(totDz)}</td><td></td><td></td><td class="n">${fmt(totDays)}</td><td class="n">${Math.round(util * 100)}%</td><td class="n">${fmt(demandEq)}</td></tr>`,
       ...rows.map(g => `<tr><td>${esc(g.key)}</td><td class="n">${g.n}</td><td class="n">${fmt(g.dz)}</td><td>${g.facs.map(id => esc((facById(id) || {}).name)).join(' + ')}</td><td class="n">${fmt(g.rate)}</td><td class="n">${fmt(g.days)}</td><td class="n">${Wc ? (g.days / Wc * 100).toFixed(1) : 0}%</td><td class="n">${fmt(g.days * refComb)}</td></tr>`)]) : '';
