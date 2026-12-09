@@ -461,7 +461,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <div class="row"><div class="seg" id="capSeg"></div></div>
     <div class="row">
       <label class="f">المنتج المرجعي (الصنف الرئيسي)<select id="capRef"></select></label>
-      <label class="f">قارن بـ<select id="capBasis"><option value="fc">البيع المتوقع كله</option><option value="sh">المطلوب إنتاجه بعد خصم المخزون</option></select></label>
+      <label class="f">قارن بـ<select id="capBasis"><option value="sh">المطلوب للإنتاج (بعد المخزون وتحت التشغيل)</option><option value="fc">البيع المتوقع كله (للمقارنة بس)</option></select></label>
       <button class="s" id="capExport" style="margin-top:16px">تصدير إكسل</button>
     </div>
     <div class="kpis" id="capKpis"></div>
