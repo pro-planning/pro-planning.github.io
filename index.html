@@ -1803,6 +1803,49 @@ function reportSheets(mode, seg) {
   const fabs = [['الخامة', 'كود الخامة', ...H, 'خام جاي كله (درزن)'], ...Object.values(FB).sort((a, b) => b.fin - a.fin || b.req - a.req).map(x => [x.fab, x.fabC || '', ...vals(x), r3((FABIN[x.fabC] || {}).qty || 0)])];
   return {sum, det, fabs, G};
 }
+// ===== طاقات المصانع وإشغالها للتقرير: بالأرباع، للتوقع ولخطة المبيعات =====
+function capSheet(seg) {
+  const P = planParams(); const T = today(); const facs = S.set.factories;
+  const QS = P.qs.map(qi => { const a = new Date(Math.max(qStart(qi), T)), b = qEnd(qi); return {qi, a, b, W: Object.fromEntries(facs.map(f => [f.id, b >= a ? workDays(f, a, b) : 0]))}; });
+  const ref = S.set.caps.find(c => c.fab === '04' && c.emb === 'مطرز') || S.set.caps[0];
+  const refRates = {}; if (ref) for (const f of facs) if (!ref.allow || ref.allow === 'both' || ref.allow === f.id) refRates[f.id] = rateDz(ref, f.id);
+  const refComb = Object.values(refRates).reduce((x, y) => x + y, 0); const refName = ref ? `${S.set.tree.fabric[ref.fab] || ref.fab} ${ref.emb && ref.emb !== '*' ? ref.emb : ''}`.trim() : '';
+  const calc = mode => {
+    const o = {dz: P.qs.map(() => 0), days: P.qs.map(() => 0), ext: 0, noCap: 0, G: {}};
+    for (const r of reportRows(mode, seg).rows) {
+      const it = r.it; if (isDisc(it)) continue; const uf = unitFactor(it.unit); const tot = r.SH.reduce((x, y) => x + y, 0) * uf; if (tot <= 0.0001) continue;
+      if (!routeOf(it.fabC).factory) { o.ext += tot; continue; }
+      const rates = famRates(it); const comb = Object.values(rates).reduce((x, y) => x + y, 0); if (!comb) { o.noCap += tot; continue; }
+      const k = famKey(it); const g = o.G[k] || (o.G[k] = {rate: comb, facs: Object.keys(rates), dz: 0, days: 0});
+      r.SH.forEach((v, i) => { o.dz[i] += v * uf; o.days[i] += v * uf / comb; }); g.dz += tot; g.days += tot / comb;
+    }
+    return o;
+  };
+  const A = calc('fc'), B = S.salesPlan ? calc('sp') : null;
+  const Wq = QS.map(q => Math.max(...facs.map(f => q.W[f.id]))); const Wt = Wq.reduce((x, y) => x + y, 0);
+  const capQ = QS.map(q => facs.reduce((s, f) => s + q.W[f.id] * (refRates[f.id] || 0), 0)); const capT = capQ.reduce((x, y) => x + y, 0);
+  const sum = v => v.reduce((x, y) => x + y, 0); const pct = (d, w) => w ? Math.round(d / w * 1000) / 10 : 0; const months = (P.qs.length * 3);
+  const aoa = [['طاقات المصانع وإشغالها — المطلوب للإنتاج بعد المخزون وتحت التشغيل', '', ''], ['البند', 'التوقع', B ? 'خطة المبيعات' : ''],
+    ['الفترة', `${dmy(QS[0].a)} → ${dmy(QS[QS.length - 1].b)}`, ''],
+    ...facs.map(f => [`أيام شغل ${f.name} (من غير الجمعة والأعياد)`, sum(QS.map(q => q.W[f.id])), '']),
+    ...facs.map(f => [`طاقة ${f.name} فل (درزن ${refName})`, r3(sum(QS.map(q => q.W[f.id] * (refRates[f.id] || 0)))), '']),
+    [`طاقة المصنعين فل (درزن ${refName})`, r3(capT), ''],
+    ['المطلوب للإنتاج على مصانعنا (درزن)', r3(sum(A.dz)), B ? r3(sum(B.dz)) : ''],
+    [`المطلوب بما يعادل ${refName} (درزن)`, r3(sum(A.days) * refComb), B ? r3(sum(B.days) * refComb) : ''],
+    ['أيام الشغل اللازمة', r3(sum(A.days)), B ? r3(sum(B.days)) : ''],
+    ['إشغال المصانع %', pct(sum(A.days), Wt), B ? pct(sum(B.days), Wt) : ''],
+    ['شهور الشغل اللازمة', r3(sum(A.days) / Wt * months), B ? r3(sum(B.days) / Wt * months) : ''],
+    ['شهور طاقة فاضية', r3(months - sum(A.days) / Wt * months), B ? r3(months - sum(B.days) / Wt * months) : ''],
+    ['جاهز من برّه — الهند (مش على مصانعنا)', r3(A.ext), B ? r3(B.ext) : ''],
+    ['منتجات مالهاش طاقة متسجلة (مش محسوبة)', r3(A.noCap), B ? r3(B.noCap) : ''],
+    [], ['الربع', 'أيام شغل', `طاقة المصنعين (درزن ${refName})`, 'المطلوب — التوقع', 'أيام لازمة — التوقع', 'إشغال % — التوقع', ...(B ? ['المطلوب — خطة المبيعات', 'أيام لازمة — خطة المبيعات', 'إشغال % — خطة المبيعات'] : [])],
+    ...QS.map((q, i) => [qLabel(q.qi), Wq[i], r3(capQ[i]), r3(A.dz[i]), r3(A.days[i]), pct(A.days[i], Wq[i]), ...(B ? [r3(B.dz[i]), r3(B.days[i]), pct(B.days[i], Wq[i])] : [])]),
+    ['الإجمالي', Wt, r3(capT), r3(sum(A.dz)), r3(sum(A.days)), pct(sum(A.days), Wt), ...(B ? [r3(sum(B.dz)), r3(sum(B.days)), pct(sum(B.days), Wt)] : [])],
+    [], ['المنتج', 'المصانع', 'طاقة المصنعين/يوم (درزن)', 'المطلوب — التوقع', 'أيام — التوقع', ...(B ? ['المطلوب — خطة المبيعات', 'أيام — خطة المبيعات'] : [])],
+    ...[...new Set([...Object.keys(A.G), ...(B ? Object.keys(B.G) : [])])].map(k => { const a = A.G[k] || {}, b = B ? B.G[k] || {} : {}; const g = A.G[k] || b; return [k, (g.facs || []).map(id => (facById(id) || {}).name).join(' + '), r3(g.rate || 0), r3(a.dz || 0), r3(a.days || 0), ...(B ? [r3(b.dz || 0), r3(b.days || 0)] : [])]; }).sort((x, y) => y[4] - x[4]),
+    [], ['ملحوظة: الإشغال = أيام الشغل اللازمة ÷ أيام الشغل المتاحة (المصنعين شغالين بالتوازي). أيام الشغل من غير الجمعة والأعياد والإجازات الرسمية لكل مصنع. خامات التصفية مش محسوبة.']];
+  return aoa;
+}
 $('#rpExport').onclick = () => {
   const seg = segState.rp; const wb = XLSX.utils.book_new();
   const add = (name, aoa) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!views'] = [{RTL: true}]; ws['!cols'] = aoa[0].map((h, i) => ({wch: i < 2 ? 28 : 16})); XLSX.utils.book_append_sheet(wb, ws, name); };
@@ -1814,6 +1857,7 @@ $('#rpExport').onclick = () => {
     Object.values(M).sort((x, y) => x.fab.localeCompare(y.fab)).forEach(r => { const fa = r.a ? r.a.dem : 0, fb = r.b ? r.b.dem : 0, qa = r.a ? r.a.req : 0, qb = r.b ? r.b.req : 0; cmp.push([r.fab, r.prod, r3(fa), r3(fb), r3(fb - fa), fa ? r3((fb - fa) / fa * 100) : '', r3(qa), r3(qb), r3(qb - qa)]); });
     add('مقارنة', cmp);
   }
+  try { add('طاقات المصانع', capSheet(seg)); } catch (e) { console.error(e); }
   wb.Workbook = {Views: [{RTL: true}]};
   XLSX.writeFile(wb, `تقرير الإنتاج - ${SEGN[seg]} - ${qShort(planParams().start)}.xlsx`);
 };
