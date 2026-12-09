@@ -1825,6 +1825,9 @@ function capSheet(seg) {
   const Wq = QS.map(q => Math.max(...facs.map(f => q.W[f.id]))); const Wt = Wq.reduce((x, y) => x + y, 0);
   const capQ = QS.map(q => facs.reduce((s, f) => s + q.W[f.id] * (refRates[f.id] || 0), 0)); const capT = capQ.reduce((x, y) => x + y, 0);
   const sum = v => v.reduce((x, y) => x + y, 0); const pct = (d, w) => w ? Math.round(d / w * 1000) / 10 : 0; const months = (P.qs.length * 3);
+  const BK = bookedLoad(); const bookQ = QS.map(() => 0); const bookFQ = {};
+  for (const f of facs) { let left = BK.F[f.id].daysIn; bookFQ[f.id] = QS.map(q => { const t = Math.min(left, q.W[f.id]); left -= t; return t; }); bookFQ[f.id].forEach((d, i) => bookQ[i] += d * (refRates[f.id] || 0)); }
+  const bookT = sum(bookQ); const eqA = A.days.map(d => d * refComb), eqB = B ? B.days.map(d => d * refComb) : null;
   const aoa = [['طاقات المصانع وإشغالها — المطلوب للإنتاج بعد المخزون وتحت التشغيل', '', ''], ['البند', 'التوقع', B ? 'خطة المبيعات' : ''],
     ['الفترة', `${dmy(QS[0].a)} → ${dmy(QS[QS.length - 1].b)}`, ''],
     ...facs.map(f => [`أيام شغل ${f.name} (من غير الجمعة والأعياد)`, sum(QS.map(q => q.W[f.id])), '']),
@@ -1832,18 +1835,19 @@ function capSheet(seg) {
     [`طاقة المصنعين فل (درزن ${refName})`, r3(capT), ''],
     ['المطلوب للإنتاج على مصانعنا (درزن)', r3(sum(A.dz)), B ? r3(sum(B.dz)) : ''],
     [`المطلوب بما يعادل ${refName} (درزن)`, r3(sum(A.days) * refComb), B ? r3(sum(B.days) * refComb) : ''],
-    ['أيام الشغل اللازمة', r3(sum(A.days)), B ? r3(sum(B.days)) : ''],
-    ['إشغال المصانع %', pct(sum(A.days), Wt), B ? pct(sum(B.days), Wt) : ''],
-    ['شهور الشغل اللازمة', r3(sum(A.days) / Wt * months), B ? r3(sum(B.days) / Wt * months) : ''],
-    ['شهور طاقة فاضية', r3(months - sum(A.days) / Wt * months), B ? r3(months - sum(B.days) / Wt * months) : ''],
+    ...facs.map(f => [`تحت التشغيل في ${f.name} (درزن) — ${r3(BK.F[f.id].days)} يوم شغل، منهم ${r3(BK.F[f.id].pre)} قبل بداية الخطة و${r3(BK.F[f.id].daysIn)} جوه الخطة`, r3(BK.F[f.id].dz), B ? r3(BK.F[f.id].dz) : '']),
+    [`تحت التشغيل بما يعادل ${refName} (درزن)`, r3(bookT), B ? r3(bookT) : ''],
+    ['إشغال المصانع % (تحت التشغيل + المطلوب)', pct(bookT + sum(eqA), capT), B ? pct(bookT + sum(eqB), capT) : ''],
+    ['شهور الشغل اللازمة', r3((bookT + sum(eqA)) / capT * months), B ? r3((bookT + sum(eqB)) / capT * months) : ''],
+    ['شهور طاقة فاضية', r3(months - (bookT + sum(eqA)) / capT * months), B ? r3(months - (bookT + sum(eqB)) / capT * months) : ''],
     ['جاهز من برّه — الهند (مش على مصانعنا)', r3(A.ext), B ? r3(B.ext) : ''],
     ['منتجات مالهاش طاقة متسجلة (مش محسوبة)', r3(A.noCap), B ? r3(B.noCap) : ''],
-    [], ['الربع', 'أيام شغل', `طاقة المصنعين (درزن ${refName})`, 'المطلوب — التوقع', 'أيام لازمة — التوقع', 'إشغال % — التوقع', ...(B ? ['المطلوب — خطة المبيعات', 'أيام لازمة — خطة المبيعات', 'إشغال % — خطة المبيعات'] : [])],
-    ...QS.map((q, i) => [qLabel(q.qi), Wq[i], r3(capQ[i]), r3(A.dz[i]), r3(A.days[i]), pct(A.days[i], Wq[i]), ...(B ? [r3(B.dz[i]), r3(B.days[i]), pct(B.days[i], Wq[i])] : [])]),
-    ['الإجمالي', Wt, r3(capT), r3(sum(A.dz)), r3(sum(A.days)), pct(sum(A.days), Wt), ...(B ? [r3(sum(B.dz)), r3(sum(B.days)), pct(sum(B.days), Wt)] : [])],
+    [], ['الربع', 'أيام شغل', `طاقة المصنعين (درزن ${refName})`, `تحت التشغيل (يعادل ${refName})`, 'المطلوب — التوقع', `يعادل ${refName}`, 'إشغال % — التوقع', ...(B ? ['المطلوب — خطة المبيعات', `يعادل ${refName}`, 'إشغال % — خطة المبيعات'] : [])],
+    ...QS.map((q, i) => [qLabel(q.qi), Wq[i], r3(capQ[i]), r3(bookQ[i]), r3(A.dz[i]), r3(eqA[i]), pct(bookQ[i] + eqA[i], capQ[i]), ...(B ? [r3(B.dz[i]), r3(eqB[i]), pct(bookQ[i] + eqB[i], capQ[i])] : [])]),
+    ['الإجمالي', Wt, r3(capT), r3(bookT), r3(sum(A.dz)), r3(sum(eqA)), pct(bookT + sum(eqA), capT), ...(B ? [r3(sum(B.dz)), r3(sum(eqB)), pct(bookT + sum(eqB), capT)] : [])],
     [], ['المنتج', 'المصانع', 'طاقة المصنعين/يوم (درزن)', 'المطلوب — التوقع', 'أيام — التوقع', ...(B ? ['المطلوب — خطة المبيعات', 'أيام — خطة المبيعات'] : [])],
     ...[...new Set([...Object.keys(A.G), ...(B ? Object.keys(B.G) : [])])].map(k => { const a = A.G[k] || {}, b = B ? B.G[k] || {} : {}; const g = A.G[k] || b; return [k, (g.facs || []).map(id => (facById(id) || {}).name).join(' + '), r3(g.rate || 0), r3(a.dz || 0), r3(a.days || 0), ...(B ? [r3(b.dz || 0), r3(b.days || 0)] : [])]; }).sort((x, y) => y[4] - x[4]),
-    [], ['ملحوظة: الإشغال = أيام الشغل اللازمة ÷ أيام الشغل المتاحة (المصنعين شغالين بالتوازي). أيام الشغل من غير الجمعة والأعياد والإجازات الرسمية لكل مصنع. خامات التصفية مش محسوبة.']];
+    [], ['ملحوظة: الإشغال = (اللي تحت التشغيل دلوقتي + المطلوب للإنتاج) ÷ طاقة المصنعين، كله بما يعادل '+'المنتج المرجعي. اللي تحت التشغيل بياخد أول أيام كل مصنع. أيام الشغل من غير الجمعة والأعياد والإجازات الرسمية لكل مصنع. خامات التصفية مش محسوبة.']];
   return aoa;
 }
 $('#rpExport').onclick = () => {
@@ -2088,6 +2092,25 @@ function famRates(it) { // درزن/يوم لكل مصنع مسموح
   for (const f of S.set.factories) if (!row.allow || row.allow === 'both' || row.allow === f.id) { const r = rateDz(row, f.id); if (r) out[f.id] = r; }
   return out;
 }
+// ===== إشغال المصانع الحالي: اللي تحت التشغيل في كل مصنع (من ملف تحت الإنتاج) بياخد من طاقته الأول =====
+function bookedLoad() {
+  const out = {}; S.set.factories.forEach(f => out[f.id] = {days: 0, dz: 0, rows: []}); const unk = [];
+  if (!S.supply) return {F: out, unk};
+  for (const r of S.supply.rows) {
+    if (r.kind !== 'prod') continue; const f = facById(facOfText(r.fac)); if (!f) { unk.push(r); continue; }
+    let fabC = '', emb = r.emb || '';
+    if (r.code) { const it = S.items[keyOf(r.code, '', '')]; if (it) { fabC = it.fabC; emb = emb || embKind(it); } }
+    if (!fabC) { const al = lines(S.set.supAlias || '').map(l => l.split('=').map(x => x.trim())).find(([k]) => k && normAr(r.fab) === normAr(k)); fabC = al ? al[1].slice(1, 3) : fabCodeByName(r.fab); }
+    const row = capRow(fabC, emb || 'عادي'); const rate = rateDz(row, f.id);
+    if (!rate) { unk.push(r); continue; }
+    out[f.id].days += r.qty / rate; out[f.id].dz += r.qty; out[f.id].rows.push(r);
+  }
+  // اللي يتخلص قبل بداية الخطة (من النهارده لآخر يوم قبلها) مش بياخد من طاقة الخطة
+  const P = planParams(); const T = today(); const end = addDays(qStart(P.start), -1);
+  for (const f of S.set.factories) { const o = out[f.id]; o.pre = end >= T ? Math.min(o.days, workDays(f, T, end)) : 0; o.daysIn = o.days - o.pre; o.dzIn = o.days ? o.dz * o.daysIn / o.days : 0; }
+  return {F: out, unk};
+}
+
 let lastCap = null;
 function renderCap() {
   calcQT(); const P = planParams(); const T = today();
@@ -2122,10 +2145,11 @@ function renderCap() {
   }
   const Wc = Math.max(...facs.map(f => W[f.id]));
   const capRef = facs.reduce((a, f) => a + W[f.id] * (refRates[f.id] || 0), 0);
+  const BK = bookedLoad(); const bookEq = facs.reduce((s, f) => s + Math.min(BK.F[f.id].daysIn, W[f.id]) * (refRates[f.id] || 0), 0);
   const demandEq = totDays * refComb;
-  const util = Wc ? totDays / Wc : 0;
+  const util = capRef ? (demandEq + bookEq) / capRef : 0;
   const monthsNeed = util * months; const idle = months - monthsNeed;
-  lastCap = {P, G, totDz, totDays, Wc, capRef, demandEq, util, months, monthsNeed, idle, ref, refRates, refComb, from, to, W, basis};
+  lastCap = {P, G, totDz, totDays, Wc, capRef, demandEq, bookEq, BK, util, months, monthsNeed, idle, ref, refRates, refComb, from, to, W, basis};
   const refName = ref ? `${S.set.tree.fabric[ref.fab] || ref.fab}${ref.emb && ref.emb !== '*' ? ' ' + ref.emb : ''}` : '-';
   $('#capKpis').innerHTML = [
     [`${dmy(from)} → ${dmy(to)}`, `الفترة (${fmt(months)} شهر، ${Wc} يوم شغل)`],
@@ -2133,13 +2157,15 @@ function renderCap() {
     [fmt(capRef), `المصنعين فل على ${refName} (درزن)`],
     [fmt(totDz), {sh: 'المطلوب للإنتاج — التوقع (درزن)', shsp: 'المطلوب للإنتاج — خطة المبيعات (درزن)', fc: 'البيع المتوقع كله — التوقع (درزن)', fcsp: 'طلب المبيعات كله (درزن)'}[basis] || ''],
     [fmt(demandEq), `المطلوب بما يعادل ${refName} (درزن)`],
-    [Math.round(util * 100) + '%', 'تحميل المصانع']
+    ...facs.filter(f => BK.F[f.id].dz).map(f => [fmt(BK.F[f.id].dzIn), `تحت التشغيل في ${f.name} اللي هيدخل في الخطة (درزن) — ${fmt(BK.F[f.id].daysIn)} يوم شغل`]),
+    [Math.round(util * 100) + '%', 'إشغال المصانع (تحت التشغيل + المطلوب)']
   ].map(([b, t]) => `<div class="kpi"><b>${b}</b><span>${t}</span></div>`).join(''); countUp($('#capKpis'));
   let verdict;
   if (!totDz) verdict = '<div class="msg inf">مفيش طلب في الفترة دي للقسم ده.</div>';
-  else if (idle > 0.05) verdict = `<div class="msg ok"><b>المصانع تخلّص المطلوب في ${fmt(monthsNeed)} شهر من ${fmt(months)}.</b> يعني فيه حوالي <b>${fmt(idle)} شهر طاقة عاطلة</b> (≈ ${fmt(capRef - demandEq)} درزن ${refName}). لو اشتغلوا فل طول الفترة، يبقى عندك فائض مخزون بالحجم ده، أو تشوف تصنيع خارجي للمصانع في الشهور دي.</div>`;
-  else verdict = `<div class="msg err"><b>المطلوب أكبر من طاقة المصانع.</b> محتاجين ${fmt(monthsNeed)} شهر شغل في فترة ${fmt(months)} شهر، يعني عجز طاقة حوالي <b>${fmt(-idle)} شهر</b> (≈ ${fmt(demandEq - capRef)} درزن ${refName}) لازم يتصنع بره (الهند / مصنع خارجي) أو يتقدم إنتاجه.</div>`;
-  $('#capVerdict').innerHTML = verdict + (extDz > 0.5 ? `<div class="msg inf">جاهز من برّه (مش على مصانعنا): <b>${fmt(extDz)} درزن</b> — ${Object.entries(EXT).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${esc(k)} ${fmt(v)}`).join('، ')}</div>` : '') + (noCap.length ? `<div class="msg inf">منتجات عليها طلب ومالهاش طاقة متسجلة (مش محسوبة): ${[...new Set(noCap)].slice(0, 12).join('، ')}</div>` : '');
+  else if (idle > 0.05) verdict = `<div class="msg ok"><b>المصانع تخلّص المطلوب في ${fmt(monthsNeed)} شهر من ${fmt(months)}.</b> يعني فيه حوالي <b>${fmt(idle)} شهر طاقة عاطلة</b> (≈ ${fmt(capRef - demandEq - bookEq)} درزن ${refName}). لو اشتغلوا فل طول الفترة، يبقى عندك فائض مخزون بالحجم ده، أو تشوف تصنيع خارجي للمصانع في الشهور دي.</div>`;
+  else verdict = `<div class="msg err"><b>المطلوب أكبر من طاقة المصانع.</b> محتاجين ${fmt(monthsNeed)} شهر شغل في فترة ${fmt(months)} شهر، يعني عجز طاقة حوالي <b>${fmt(-idle)} شهر</b> (≈ ${fmt(demandEq + bookEq - capRef)} درزن ${refName}) لازم يتصنع بره (الهند / مصنع خارجي) أو يتقدم إنتاجه.</div>`;
+  const bookTxt = facs.filter(f => BK.F[f.id].dz).map(f => `${esc(f.name)}: ${fmt(BK.F[f.id].dz)} درزن ≈ ${fmt(BK.F[f.id].days)} يوم شغل، منهم ${fmt(BK.F[f.id].pre)} يوم قبل بداية الخطة و<b>${fmt(BK.F[f.id].daysIn)} يوم جوه الخطة</b>`).join(' — ');
+  $('#capVerdict').innerHTML = verdict + (bookTxt ? `<div class="msg inf">المصانع مشغولة دلوقتي باللي تحت التشغيل (من ملف تحت الإنتاج)، وده محسوب في الإشغال قبل المطلوب: ${bookTxt}.${BK.unk.length ? ` و${BK.unk.length} سطر مالهمش مصنع أو طاقة متسجلة مش محسوبين.` : ''}</div>` : '') + (extDz > 0.5 ? `<div class="msg inf">جاهز من برّه (مش على مصانعنا): <b>${fmt(extDz)} درزن</b> — ${Object.entries(EXT).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${esc(k)} ${fmt(v)}`).join('، ')}</div>` : '') + (noCap.length ? `<div class="msg inf">منتجات عليها طلب ومالهاش طاقة متسجلة (مش محسوبة): ${[...new Set(noCap)].slice(0, 12).join('، ')}</div>` : '');
   const rows = Object.values(G).sort((a, b) => b.days - a.days);
   $('#capTable').innerHTML = rows.length ? tableHTML(['المنتج', 'أصناف', 'درازن', 'المصانع', 'طاقة المصنعين/يوم (درزن)', 'أيام شغل', 'من طاقة الفترة', 'يعادل درازن ' + refName],
     [`<tr class="tot"><td>الإجمالي</td><td></td><td class="n">${fmt(totDz)}</td><td></td><td></td><td class="n">${fmt(totDays)}</td><td class="n">${Math.round(util * 100)}%</td><td class="n">${fmt(demandEq)}</td></tr>`,
