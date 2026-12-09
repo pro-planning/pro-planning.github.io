@@ -1098,7 +1098,7 @@ $('#supFile').addEventListener('change', async e => {
   let hr = -1; for (let r = 0; r < Math.min(rows.length, 20); r++) if ((rows[r] || []).some(c => typeof c === 'string' && c.trim() === 'الحالة')) { hr = r; break; }
   if (hr < 0) { msg('#supMsg', 'مالقيتش عمود "الحالة". الملف لازم يبقى بالشكل الموحد (نفس عناوين الملف اللي بعتهولك).', 'err'); return; }
   const H = rows[hr].map(x => String(x ?? '').trim()); const col = re => H.findIndex(h => re.test(h));
-  const C = {st: col(/^الحالة/), fac: col(/المصنع|جهة/), fab: col(/^الخامة/), code: col(/كود/), sl: col(/^الكم/), ra: col(/الريشيو/), wd: col(/العرض/), emb: col(/مطرز/), q: col(/الكمية/), dt: col(/تاريخ/), note: col(/ملاحظ/)};
+  const C = {st: col(/^الحالة/), fac: col(/المصنع|جهة/), fab: col(/^الخامة/), code: col(/كود/), sl: col(/^الكم/), ra: col(/الريشيو/), wd: col(/العرض/), emb: col(/مطرز/), color: col(/^اللون/), q: col(/الكمية/), dt: col(/تاريخ/), note: col(/ملاحظ/)};
   if (C.q < 0 || C.fab < 0) { msg('#supMsg', 'لازم يبقى فيه عمود "الخامة" وعمود "الكمية".', 'err'); return; }
   const out = [];
   for (let r = hr + 1; r < rows.length; r++) {
@@ -1108,7 +1108,7 @@ $('#supFile').addEventListener('change', async e => {
     let wd = String(v(C.wd) ?? '').trim(); wd = !wd ? '' : /عادي|عادى|NOR/i.test(wd) ? 'NOR' : (wd.match(/\d+/) || [''])[0];
     let emb = String(v(C.emb) ?? '').trim(); emb = /مطرز/.test(emb) ? 'مطرز' : /عادي|عادى/.test(emb) ? 'عادي' : '';
     const d = parseDate(v(C.dt)); const code = cleanCode(v(C.code));
-    out.push({kind, st, fac: String(v(C.fac) ?? '').trim(), fab: String(v(C.fab) ?? '').trim(), code: /^\d{11,}$/.test(code) ? code : '', pre: /^\d{3,10}$/.test(code) ? code : '', sl, ra: String(v(C.ra) ?? '').trim().toUpperCase(), wd, emb, qty, date: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '', note: String(v(C.note) ?? '').trim()});
+    out.push({kind, st, fac: String(v(C.fac) ?? '').trim(), fab: String(v(C.fab) ?? '').trim(), code: /^\d{11,}$/.test(code) ? code : '', pre: /^\d{3,10}$/.test(code) ? code : '', sl, ra: String(v(C.ra) ?? '').trim().toUpperCase(), wd, emb, color: String(v(C.color) ?? '').trim(), qty, date: d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : '', note: String(v(C.note) ?? '').trim()});
   }
   for (const [k, it] of Object.entries(S.items)) if (it.fixed && it.src && it.src.supplyNew) delete S.items[k];
   S.supply = {file: f.name, at: new Date().toISOString(), rows: out}; SUPSIG = '';
@@ -1125,7 +1125,13 @@ function calcSupply() {
   const add = (k, kind, q) => { const x = SUP[k] || (SUP[k] = {up: 0, inc: 0}); if (kind === 'done') x.inc += q; else x.up += q; };
   for (const r of S.supply.rows) {
     const res = {r, how: '', n: 0};
-    if (r.code) { add(keyOf(r.code, '', ''), r.kind, r.qty); res.how = 'بالكود'; res.n = 1; SUPROWS.push(res); continue; }
+    if (r.code) { const k = keyOf(r.code, '', ''); add(k, r.kind, r.qty); res.how = 'بالكود'; res.n = 1;
+      const it = S.items[k]; if (it) { const a = famAttrs(it); const w = [];
+        if (r.emb && a.emb && a.emb !== r.emb) w.push(`الكود ${a.emb} والملف مكتوب ${r.emb}`);
+        if (r.sl && a.sleeve && a.sleeve !== r.sl) w.push(`الكود ${a.sleeve} والملف مكتوب ${r.sl}`);
+        if (r.ra && it.ratio && String(it.ratio).toUpperCase() !== r.ra) w.push(`الكود ريشيو ${it.ratio} والملف ${r.ra}`);
+        if (w.length) { res.how = '⚠ بالكود — ' + w.join('، '); res.warn = 1; } }
+      SUPROWS.push(res); continue; }
     const detailed = r.sl || r.ra || r.wd || r.emb || r.pre;
     const fabC = fabCodeByName(r.fab);
     if (r.kind === 'raw' && !detailed) {
@@ -1140,6 +1146,7 @@ function calcSupply() {
       const a = famAttrs(it);
       if (r.sl && a.sleeve !== r.sl) return false; if (r.emb && a.emb !== r.emb) return false;
       if (r.ra && String(it.ratio || '').toUpperCase() !== r.ra) return false;
+      if (r.color && it.color && normAr(it.color) !== normAr(r.color)) return false;
       if (r.wd === 'NOR' && /عرض\s*\(?\d|مخصر|slim/i.test(it.model || '')) return false;
       if (r.wd && r.wd !== 'NOR' && !new RegExp('(^|\\D)' + r.wd + '(\\D|$)').test(it.model || '')) return false;
       return it.seg !== 'mix';
@@ -1188,7 +1195,7 @@ function renderSupInfo() {
   const el = $('#supInfo'); if (!el) return; calcSupply();
   if (!S.supply) { el.innerHTML = '<p class="muted">لسه ما اترفعش.</p>'; return; }
   const by = k => S.supply.rows.filter(r => r.kind === k).reduce((a, r) => a + r.qty, 0);
-  el.innerHTML = `<div class="msg ${SUPUN.length ? 'inf' : 'ok'}">ملف <b>${esc(S.supply.file)}</b>: ${S.supply.rows.length} سطر — خام في الطريق ${fmt(by('raw'))} درزن، تحت الإنتاج ${fmt(by('prod'))}، منتج تام في المصنع ${fmt(by('done'))}.${SUPUN.length ? ` <b>${SUPUN.length} سطر ما اتربطش</b> (تحت).` : ' كل السطور اتربطت.'}</div>` +
+  const WN = SUPROWS.filter(x => x.warn); el.innerHTML = (WN.length ? `<div class="msg err"><b>${WN.length} سطر الكود بتاعهم مش ماشي مع التفصيل المكتوب</b> (مطرز/عادي أو الكم أو الريشيو). الحساب ماشي على الكود، فراجعهم في عمود "اتحسب إزاي" وصلّح الكود في الملف.</div>` : '') + `<div class="msg ${SUPUN.length ? 'inf' : 'ok'}">ملف <b>${esc(S.supply.file)}</b>: ${S.supply.rows.length} سطر — خام في الطريق ${fmt(by('raw'))} درزن، تحت الإنتاج ${fmt(by('prod'))}، منتج تام في المصنع ${fmt(by('done'))}.${SUPUN.length ? ` <b>${SUPUN.length} سطر ما اتربطش</b> (تحت).` : ' كل السطور اتربطت.'}</div>` +
     tableHTML(['الحالة', 'المصنع', 'منها لمصر', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => { const i = S.supply.rows.indexOf(r); return `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${r.kind === 'raw' ? `<input type="number" step="any" min="0" max="${r.qty}" data-alloc="${i}" value="${r3(supEgy(i, r))}">` : ''}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code || r.pre)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش معروفة|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : /جديد/.test(how) ? `<span class="tag o">${esc(how)}</span>` : esc(how)}</td></tr>`; })) + '<p class="muted">"منها لمصر" للخام في الطريق: كام درزن من الشحنة دي هيتصنعوا في مصر، والباقي في الرياض. الجدولة بتصنّع كل جزء في مصنعه وبتاريخ وصوله.</p>';
 }
 
