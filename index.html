@@ -1772,6 +1772,7 @@ function reportRows(mode, seg) {
     // الخام اللي لونه مكتوب (ابيض/اسود/ملون…) بيروح لأصناف اللون ده بس، واللي من غير لون لأي صنف
     const byC = {}; for (const rr of x.rows) { const c = normAr(rr.color || ''); byC[c] = (byC[c] || 0) + rr.qty; }
     LEFT[f] = byC; for (const c of Object.keys(byC).sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1))) byC[c] -= giveRaw(rs, c, byC[c]); }
+  for (const [f, x] of Object.entries(FABIN)) if (!LEFT[f] && x.qty) { const byC = {}; for (const rr of x.rows) { const c = normAr(rr.color || ''); byC[c] = (byC[c] || 0) + rr.qty; } LEFT[f] = byC; } // خامة عليها خام ومفيش عليها مطلوب: خامها كله متاح للبديل
   // خام اللمعة والميتلك بيبدّلوا بعض: الباقي من خام خامة بيغطي نفس اللون في التانية
   if (S.set.useAlt !== false) for (const [a, b] of [['09', '06'], ['06', '09']]) { const L = LEFT[a], rs = byF[b]; if (!L || !rs) continue; for (const c of Object.keys(L)) if (L[c] > 0.0001) L[c] -= giveRaw(rs, c, L[c]); }
   out.forEach(r => r.fin = Math.max(0, r.req - r.raw));
@@ -1848,7 +1849,7 @@ function capSheet(seg) {
     }
     return o;
   };
-  const A = calc('fc'), B = S.salesPlan ? calc('sp') : null;
+  const A = calc('fc'), B = S.salesPlan ? calc('sp') : null; const sumAll = m => reportRows(m, seg).rows.reduce((s, x) => s + x.dem * unitFactor(x.it.unit), 0);
   const Wq = QS.map(q => Math.max(...facs.map(f => q.W[f.id]))); const Wt = Wq.reduce((x, y) => x + y, 0);
   const capQ = QS.map(q => facs.reduce((s, f) => s + q.W[f.id] * (refRates[f.id] || 0), 0)); const capT = capQ.reduce((x, y) => x + y, 0);
   const sum = v => v.reduce((x, y) => x + y, 0); const pct = (d, w) => w ? Math.round(d / w * 1000) / 10 : 0; const months = (P.qs.length * 3);
@@ -1860,7 +1861,8 @@ function capSheet(seg) {
     ['الفترة', `${dmy(QS[0].a)} → ${dmy(QS[QS.length - 1].b)}`, ''],
     [`طاقة المصانع (درزن ${refName})`, r3(capT), B ? r3(capT) : ''],
     ...facs.map(f => [`   منها ${f.name} (${sum(QS.map(q => q.W[f.id]))} يوم شغل من غير الجمعة والأعياد)`, r3(sum(QS.map(q => q.W[f.id] * (refRates[f.id] || 0)))), B ? r3(sum(QS.map(q => q.W[f.id] * (refRates[f.id] || 0)))) : '']),
-    ['البيع المتوقع كله (درزن)', r3(A.sales), B ? r3(B.sales) : ''],
+    ['البيع المتوقع كله (درزن)', r3(sumAll('fc')), B ? r3(sumAll('sp')) : ''],
+    ['   منه على مصانعنا (من غير التصفية والجاهز من الهند) (درزن)', r3(A.sales), B ? r3(B.sales) : ''],
     ['النواقص = البيع − المتوفر (مخزون + تام + تحت الإنتاج) (درزن)', r3(sum(A.dz)), B ? r3(sum(B.dz)) : ''],
     ['+ تحت الإنتاج اللي هيكمل في السنة الجديدة (بياخد من طاقتها) (درزن)', r3(nxT), B ? r3(nxT) : ''],
     ['المطلوب للتشغيل في الخطة (درزن)', r3(sum(rqA)), B ? r3(sum(rqB)) : ''],
@@ -1878,7 +1880,9 @@ function capSheet(seg) {
   return aoa;
 }
 $('#rpExport').onclick = () => {
-  const seg = segState.rp; const wb = XLSX.utils.book_new();
+  const seg = segState.rp;
+  if (useHijri()) { try { const wl = liveExport(seg); XLSX.writeFile(wl, `تقرير الإنتاج - ${SEGN[seg]} - ${qShort(planParams().start)}.xlsx`, {compression: true}); return; } catch (e) { console.error('live export', e); } }
+  const wb = XLSX.utils.book_new();
   const add = (name, aoa) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!views'] = [{RTL: true}]; ws['!cols'] = aoa[0].map((h, i) => ({wch: i < 2 ? 28 : 16})); XLSX.utils.book_append_sheet(wb, ws, name); };
   const A = reportSheets('fc', seg); add('بالخامة - التوقع', A.fabs); add('ملخص - التوقع', A.sum); add('تفصيل - التوقع', A.det);
   if (S.salesPlan) {
@@ -2214,13 +2218,14 @@ function renderCap() {
   const BK = bookedLoad(); const nextDz = facs.reduce((s, f) => s + BK.F[f.id].dz, 0); const nextEq = facs.reduce((s, f) => s + Math.min(BK.F[f.id].days, W[f.id]) * (refRates[f.id] || 0), 0);
   const util = capRef ? (demandEq + nextEq) / capRef : 0; const idleDz = capRef - totDz - nextDz;
   const monthsNeed = util * months; const idle = months - monthsNeed;
+  const salesAll = reportRows(useSp ? 'sp' : 'fc', segState.cap).rows.reduce((s, x) => s + x.dem * unitFactor(x.it.unit), 0);
   lastCap = {P, G, totDz, totDays, salesDz, idleDz, Wc, capRef, demandEq, util, months, monthsNeed, idle, ref, refRates, refComb, from, to, W, basis};
   const refName = ref ? `${S.set.tree.fabric[ref.fab] || ref.fab}${ref.emb && ref.emb !== '*' ? ' ' + ref.emb : ''}` : '-';
   const vName = useSp ? 'خطة المبيعات' : 'التوقع';
   $('#capKpis').innerHTML = [
     ...facs.map(f => ['fac', fmt(W[f.id] * (refRates[f.id] || 0)), `طاقة ${f.name} (درزن) = ${W[f.id]} يوم شغل × ${fmt(refRates[f.id] || 0)} درزن/يوم`]),
     ['fac tot', fmt(capRef), `مجموع طاقة المصانع (درزن) = ${facs.map(f => f.name.replace('مصنع ', '')).join(' + ')}`],
-    ['dem', fmt(salesDz), `البيع المتوقع كله — ${vName} (درزن)`],
+    ['dem', fmt(salesAll), `البيع المتوقع كله — ${vName} (درزن) — منه على مصانعنا ${fmt(salesDz)}، والباقي تصفية وجاهز من الهند`],
     ['dem', fmt(totDz + nextDz), `المطلوب للتشغيل في الخطة = النواقص ${fmt(totDz)} + تحت الإنتاج اللي هيكمل في السنة الجديدة ${fmt(nextDz)} (درزن)`],
     [idleDz >= 0 ? 'idle good' : 'idle bad', fmt(idleDz), `الطاقة العاطلة = مجموع الطاقة − المطلوب للتشغيل (درزن) ≈ ${fmt(capRef ? idleDz / capRef * months : 0)} شهر`]
   ].map(([c, b, t]) => `<div class="kpi k-${c.split(' ')[0]} ${c.includes('tot') ? 'k-tot' : ''} ${c.includes('good') ? 'good' : c.includes('bad') ? 'bad' : ''}"><b>${b}</b><span>${t}</span></div>`).join(''); countUp($('#capKpis'));
@@ -2733,5 +2738,392 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
   setupInstall();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
+/* ================= تقرير الإنتاج بمعادلات حية: الأوزان في شيت، وكل الأرقام بتتحسب منها ================= */
+const LV = {W: 'نسب اوزان التوقع', C: 'حساب التوقع', V: 'حساب التغطية'};
+const qs_ = n => `'${n}'`;
+const xlSerial = d => (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 864e5;
+function hmSlots(y, m) { const o = []; for (let yy = y - 1; yy >= y - 8 && o.length < 3; yy--) { const hk = yy + '-' + String(m).padStart(2, '0'); if (hmOK(hk)) o.push(hk); } return o; }
+// مكونات التوقع لفترة: [3 سنين: أحدث، اللي قبلها، الأقدم | سنتين: أحدث، اللي قبلها | سنة واحدة | ثابت]
+function fcComp(it, a, b, uf, hijriOnly) {
+  const A = [0, 0, 0, 0, 0, 0, 0]; if (b < a) return A; uf = uf || 1;
+  if (useHijri() && HI[it.u]) { const t = HI[it.u]; for (const p of periodHM(a, b)) { const sl = hmSlots(p.y, p.m); const off = sl.length === 3 ? 0 : sl.length === 2 ? 3 : 5; sl.forEach((hk, k) => A[off + k] += p.frac * (t[hk] || 0) * uf); } }
+  else if (!hijriOnly) A[6] = forecastPeriodAny(it, a, b) * uf;
+  return A;
+}
+function forecastPeriodAny(it, a, b) { let s = 0; for (let qi = qIdx(a); qi <= qIdx(b); qi++) { const s1 = qStart(qi), e1 = qEnd(qi); const x = new Date(Math.max(s1, a)), y = new Date(Math.min(e1, b)); if (y < x) continue; s += forecast(it.u, qi, it.seg) * ((y - x) / DAY + 1) / ((e1 - s1) / DAY + 1); } return s; }
+const compVal = (A, W, g) => { const d3 = W[0] + W[1] + W[2], d2 = W[0] + W[1], d1 = W[0]; return Math.max(0, ((d3 ? (W[0] * A[0] + W[1] * A[1] + W[2] * A[2]) / d3 : 0) + (d2 ? (W[0] * A[3] + W[1] * A[4]) / d2 : 0) + (d1 ? A[5] : 0)) * (1 + g)) + A[6] * (1 + g); };
+const compF = (c, W, g) => `(MAX(0,(IFERROR((${W[0]}*${c[0]}+${W[1]}*${c[1]}+${W[2]}*${c[2]})/(${W[0]}+${W[1]}+${W[2]}),0)+IFERROR((${W[0]}*${c[3]}+${W[1]}*${c[4]})/(${W[0]}+${W[1]}),0)+IF(${W[0]}>0,${c[5]},0))*(1+${g}))+${c[6]}*(1+${g}))`;
+
+function liveBook(seg) {
+  calcQT(); calcSupply(); const P = planParams(); const NQ = P.qs.length; const SP = !!S.salesPlan;
+  const RF = reportRows('fc', seg), RS = SP ? reportRows('sp', seg) : null; const ys = RF.ys; const CH = chList();
+  const inF = new Map(RF.rows.map(r => [r.it.u, r])), inS = new Map((RS ? RS.rows : []).map(r => [r.it.u, r]));
+  const keys = [...new Set([...inF.keys(), ...inS.keys()])]; for (const k of [...keys]) for (const t of twinKeys(k)) if (!keys.includes(t)) keys.push(t);
+  const sf = (+S.set.safety || 0) / 100, useAlt = S.set.useAlt !== false;
+  const ref = S.stock ? parseISO(S.stock.date) || today() : today(); const pEnd = addDays(qStart(P.start), -1);
+  const wb = XLSX.utils.book_new();
+  // ---------- شيت الأوزان ----------
+  const fabsAll = [...new Set(keys.map(k => S.items[k].fabC).filter(f => /^\d\d$/.test(f)))];
+  const B = S.set.fabW || {}; const stat = f => { const it = {fabC: f, color: ''}; return isDisc(it) ? 'تصفية: التوقع = المتاح كله (الأوزان مش بتأثر)' : isDiscFc(it) ? 'تصفية في التوقع: التوقع = المتاح كله (الأوزان مش بتأثر)' : (S.set.asMade || []).includes(f) ? 'منتج جديد: بيعه = إنتاجه (الأوزان مش بتأثر)' : (f in B) && B[f].some(x => x > 0) ? '' : 'بالأوزان العامة (صف 3)'; };
+  fabsAll.sort((a, b) => (!!stat(a) - !!stat(b)) || a.localeCompare(b));
+  const WS = {}; const put = (ws, a, v) => ws[a] = v; const Wrow = {}; const G0 = S.set.weights || [50, 30, 20]; const dW = [0, 1, 2].map(i => +G0[i] || 0);
+  put(WS, 'A1', {t: 's', v: 'نسب أوزان التوقع — غيّر الخانات الصفرا وكل أرقام التوقع في كل الشيتات هتتغير لوحدها'});
+  ['كود الخامة', 'الخامة', `${ys[0]} %`, `${ys[1]} %`, `${ys[2]} %`, 'المجموع', `الوزن المستخدم ${ys[2]}`, `الوزن المستخدم ${ys[1]}`, `الوزن المستخدم ${ys[0]}`, 'ملاحظة'].forEach((h, i) => put(WS, XLSX.utils.encode_cell({r: 1, c: i}), {t: 's', v: h}));
+  const wrow = (r, code, name, w, note) => { Wrow[code] = r + 1; const R = r + 1;
+    put(WS, `A${R}`, {t: 's', v: code}); put(WS, `B${R}`, {t: 's', v: name});
+    [w[2], w[1], w[0]].forEach((v, i) => put(WS, XLSX.utils.encode_cell({r, c: 2 + i}), v ? {t: 'n', v} : {t: 'z'}));
+    put(WS, `F${R}`, {t: 'n', f: `SUM(C${R}:E${R})`, v: w[0] + w[1] + w[2]});
+    const def = code === '*'; const eff = def || w.some(x => x > 0) ? w : dW;
+    put(WS, `G${R}`, {t: 'n', f: def ? `E${R}` : `IF(F${R}>0,E${R},$E$3)`, v: eff[0]}); put(WS, `H${R}`, {t: 'n', f: def ? `D${R}` : `IF(F${R}>0,D${R},$D$3)`, v: eff[1]}); put(WS, `I${R}`, {t: 'n', f: def ? `C${R}` : `IF(F${R}>0,C${R},$C$3)`, v: eff[2]});
+    put(WS, `J${R}`, {t: 's', v: note || ''}); };
+  wrow(2, '*', 'الأوزان العامة (لأي خامة صفها فاضي)', dW, 'الأحدث الأول بالترتيب ده في البرنامج');
+  fabsAll.forEach((f, i) => wrow(3 + i, f, S.set.tree.fabric[f] || f, (B[f] || [0, 0, 0]).map(x => +x || 0), stat(f)));
+  let wr = 3 + fabsAll.length + 1; const growth = (S.set.growth || {})[seg] || 0;
+  put(WS, `A${wr + 1}`, {t: 's', v: 'نسبة النمو %'}); put(WS, `C${wr + 1}`, {t: 'n', v: growth}); const gCell = `${qs_(LV.W)}!$C$${wr + 1}`;
+  put(WS, `A${wr + 2}`, {t: 's', v: 'رصيد أمان % من توقع الربع'}); put(WS, `C${wr + 2}`, {t: 'n', v: sf * 100}); const sfCell = `${qs_(LV.W)}!$C$${wr + 2}`;
+  put(WS, `A${wr + 4}`, {t: 's', v: `التوقع = متوسط مرجّح لنفس الشهر الهجري في السنين اللي فاتت. الوزن بيتقسم على مجموع أوزان السنين اللي ليها داتا في الشهر ده (فلو سنة فاضية أو صفر، الباقي بيتعدل لوحده). الخامة اللي صفها فاضي بتاخد الأوزان العامة. خامات التصفية و"بيعه = إنتاجه" توقعها = المتاح كله فمش بتتأثر. المخزون والتام وتحت التشغيل والخام الجاي وخطة المبيعات ثابتين من البرنامج.`});
+  WS['!ref'] = `A1:J${wr + 4}`; WS['!cols'] = [{wch: 10}, {wch: 34}, {wch: 9}, {wch: 9}, {wch: 9}, {wch: 9}, {wch: 12}, {wch: 12}, {wch: 12}, {wch: 50}]; WS['!views'] = [{RTL: true}];
+  const yel = {fill: {fgColor: {rgb: 'FFFF00'}}}; // SheetJS community بيتجاهل الألوان، بس مش بيضر
+  const wLook = (col, dv) => f => `IFERROR(INDEX(${qs_(LV.W)}!$${col}:$${col},MATCH(${f},${qs_(LV.W)}!$A:$A,0)),${qs_(LV.W)}!$${col}$3)`;
+
+  // ---------- شيت الحساب: صف لكل صنف ----------
+  const cols = []; const CI = {}; const col = id => XLSX.utils.encode_col(CI[id]);
+  const def = (id, h) => { CI[id] = cols.length; cols.push({id, h}); };
+  const per = [{id: 'pre', h: 'لحد بداية الخطة'}, ...P.qs.map((qi, i) => ({id: 'q' + i, h: qLabel(qi)}))];
+  ['key|الكود الموحد', 'fabC|كود الخامة', 'fab|الخامة', 'prod|الصنف', 'pkey|مفتاح الصنف', 'color|اللون', 'unit|الوحدة', 'uf|معامل الوحدة', 'type|نوعه في التوقع', 'typeSp|نوعه في المبيعات', 'inF|في تقرير التوقع', 'inS|في تقرير المبيعات', 'tw|صف الصنف البديل', 'stock|مخزون المستودعات', 'up|تحت التشغيل', 'inc|منتج تام في المصانع', 'preFix|بيع لحد البداية (ثابت من خطة ديسمبر)'].forEach(x => def(...x.split('|')));
+  ys.forEach((y, yi) => CH.forEach((c, ci) => def(`ch${yi}_${ci}`, `مبيعات ${y} ${c}`)));
+  per.forEach(p => ['3س أحدث', '3س قبلها', '3س أقدم', '2س أحدث', '2س قبلها', '1س', 'ثابت'].forEach((h, k) => def(`${p.id}_c${k}`, `مكون ${p.h} ${h}`)));
+  P.qs.forEach((qi, i) => def('dsp' + i, `طلب المبيعات ${qLabel(qi)}`));
+  ['W0|وزن الأحدث', 'W1|وزن اللي قبله', 'W2|وزن الأقدم'].forEach(x => def(...x.split('|')));
+  per.forEach(p => def('fr_' + p.id, `توقع خام ${p.h}`));
+  ['pre|بيع لحد بداية الخطة', 'frs|التوقع الخام للخطة', 'tws|فائض الصنف البديل', 'alt0|من خامة بديلة', 'av0|المتاح قبل التقريب', 'preSh|عجز قبل البداية', 'av|المتاح', 'preR|بيع لحد البداية (تقرير)', 'stPre|منه بيع لحد البداية', 'facPre|منهم بيع لحد البداية (−)'].forEach(x => def(...x.split('|')));
+  const MD = SP ? ['fc', 'sp'] : ['fc']; const MN = {fc: 'التوقع', sp: 'المبيعات'};
+  for (const m of MD) {
+    P.qs.forEach((qi, i) => def(`F${i}_${m}`, `الطلب ${qLabel(qi)} — ${MN[m]}`)); def('dem_' + m, 'الطلب — ' + MN[m]);
+    P.qs.forEach((qi, i) => def(`SH${i}_${m}`, `مطلوب ${qLabel(qi)} — ${MN[m]}`)); def('req_' + m, 'المطلوب للإنتاج — ' + MN[m]);
+    CH.forEach((c, ci) => def(`sh${ci}_${m}`, `وزن قناة ${c} — ${MN[m]}`)); CH.forEach((c, ci) => def(`dc${ci}_${m}`, `الطلب ${c} — ${MN[m]}`));
+    ['stc0|منه يلبي الطلب قبل السلفة', 'ste0|منه فائض قبل السلفة', 'ex0|فائض قبل السلفة', 'lent|مسلّف للبديل', 'alt|من خامة بديلة', 'avf|إجمالي المتاح', 'stc|منه يلبي الطلب', 'ste|منه فائض', 'exc|فائض لا يلبي الطلب', 'cov|المتاح يلبي الطلب', 'rawC|خام مثبت باللون', 'rem|باقي بعد خام اللون', 'raw|خام مثبت', 'fin|المطلوب نهائي', 'cls|الطاقة', 'reqU|المطلوب بالدرزن', 'demU|الطلب بالدرزن', 'days|أيام'].forEach(x => { const [a, h] = x.split('|'); def(`${a}_${m}`, `${h} — ${MN[m]}`); });
+    P.qs.forEach((qi, i) => def(`SHu${i}_${m}`, `مطلوب ${qLabel(qi)} بالدرزن — ${MN[m]}`));
+  }
+  ['comb|طاقة المصنعين/يوم', 'fkey|منتج الطاقة'].forEach(x => def(...x.split('|')));
+  // ---- القيم الثابتة لكل صنف
+  const rows = keys.map((k, i) => {
+    const it = S.items[k]; const base = planItem(it, P); const rf = inF.get(k), rsp = inS.get(k); const ag = rf || rsp;
+    let preFix = 0, preA = null, preB = null;
+    if (+S.set.pre && pEnd >= ref) { const v = prePlanPart(it, ref, pEnd); if (v != null) { const nx = new Date(ref.getFullYear(), ref.getMonth() + 1, 1); if (pEnd >= nx) { preA = nx; preB = pEnd; preFix = v - forecastPeriod(it.u, nx, pEnd, it.seg); } else preFix = v; } else { preA = ref; preB = pEnd; } }
+    const comps = {pre: preA ? fcComp(it, preA, preB) : [0, 0, 0, 0, 0, 0, 0]}; P.qs.forEach((qi, j) => comps['q' + j] = fcComp(it, qStart(qi), qEnd(qi)));
+    const dsp = rsp ? rsp.D : P.qs.map(() => 0);
+    const chS = (ag && ag.chS) || ys.map(() => CH.map(() => 0));
+    const sellout = isDiscM(it, 'fc') ? 'تصفية' : (S.set.asMade || []).includes(it.fabC) ? 'بيعه = إنتاجه' : 'عادي';
+    const capCls = mode => { if (isDiscM(it, mode)) return 'x'; if (!routeOf(it.fabC).factory) return 'ext'; const rt = famRates(it); return Object.values(rt).reduce((x, y) => x + y, 0) ? 'f' : 'nocap'; };
+    const rt = famRates(it); const comb = Object.values(rt).reduce((x, y) => x + y, 0);
+    return {r: i + 2, it, base, rf, rsp, preFix, comps, dsp, chS, sellout, spType: isDisc(it) ? 'تصفية' : 'عادي', cls: {fc: capCls('fc'), sp: capCls('sp')}, comb, uf: unitFactor(it.unit), fkey: famKey(it), pkey: famKey(it), g: (S.set.growth || {})[it.seg] || 0};
+  });
+  const RI = new Map(rows.map(x => [x.it.u, x]));
+  rows.forEach(x => { const t = twinKeys(x.it.u).filter(k => RI.has(k)); x.tw = t.length ? RI.get(t[0]) : null; x.twN = t.length; });
+  // ---- القيم المحسوبة بنفس المعادلات (عشان الملف يبان صح حتى من غير إعادة حساب)
+  const eff = f => { const w = (B[f] || [0, 0, 0]).map(x => +x || 0); return f && w.some(x => x > 0) ? w : dW; };
+  rows.forEach(x => { const W = eff(x.it.fabC); x.W = W; const g = growth; x.fr = {}; for (const p of per) x.fr[p.id] = compVal(x.comps[p.id], W, g);
+    x.pre = x.preFix + x.fr.pre; x.frs = P.qs.reduce((s, qi, j) => s + x.fr['q' + j], 0); });
+  rows.forEach(x => { const t = x.tw; x.tws = t ? Math.max(0, t.base.stock + availParts(t.it.u).up + availParts(t.it.u).inc - t.pre - t.frs) : 0; const ap = availParts(x.it.u); x.up = ap.up; x.inc = ap.inc; x.stock = x.base.stock;
+    x.alt0 = useAlt && t ? Math.min(x.tws, Math.max(0, x.frs - (x.stock + x.up + x.inc - x.pre))) : 0; x.av0 = x.stock + x.up + x.inc - x.pre + x.alt0; x.preSh = Math.max(0, -x.av0); x.av = Math.max(0, x.av0);
+    x.preR = Math.min(x.pre, x.stock + x.inc + x.up + x.alt0); x.stPre = Math.min(Math.max(0, x.stock), x.pre); x.facPre = -Math.max(0, x.preR - x.stPre); x.M = {}; });
+  for (const m of MD) {
+    rows.forEach(x => { const o = x.M[m] = {}; const so = m === 'fc' ? x.sellout !== 'عادي' : x.spType !== 'عادي';
+      o.F = m === 'fc' ? P.qs.map((qi, j) => x.sellout !== 'عادي' ? (x.frs > 0.0001 ? x.fr['q' + j] * x.av / x.frs : x.av / NQ) : x.fr['q' + j]) : x.dsp.slice();
+      o.dem = o.F.reduce((a, b) => a + b, 0); let cum = 0, ord = 0; o.SH = o.F.map(d => { cum += d; const s = Math.max(0, cum + sf * d - x.av - ord); ord += s; return s; });
+      if (m === 'fc' ? x.sellout === 'عادي' : x.spType === 'عادي') o.SH[0] += x.preSh; if (so) o.SH = o.SH.map(() => 0); o.req = o.SH.reduce((a, b) => a + b, 0);
+      o.sh = CH.map((c, ci) => m === 'sp' ? (ci === 0 ? 1 : 0) : Math.max(0, x.W[0] * x.chS[2][ci] + x.W[1] * x.chS[1][ci] + x.W[2] * x.chS[0][ci])); const sT = o.sh.reduce((a, b) => a + b, 0);
+      o.dc = CH.map((c, ci) => sT ? o.dem * o.sh[ci] / sT : ci === 0 ? o.dem : 0);
+      o.stc0 = Math.min(Math.max(0, x.stock - x.pre), o.dem); o.ste0 = Math.max(0, x.stock - x.pre - o.dem); o.ex0 = Math.max(0, x.av - o.dem); o.inR = m === 'fc' ? !!x.rf : !!x.rsp; });
+    rows.forEach(x => { const o = x.M[m], t = x.tw; o.lent = t && o.inR && t.M[m].inR && t.alt0 > 0.0001 ? Math.min(o.ex0, t.alt0) : 0;
+      o.alt = x.alt0 - o.lent; o.avf = x.av - o.lent; const mv = Math.min(o.ste0, o.lent); o.ste = o.ste0 - mv; o.stc = o.stc0 + mv; o.exc = Math.max(0, Math.min(o.avf, o.ste)); o.cov = o.avf - o.exc; });
+  }
+  // ---- الخام المثبت: مجمّع لكل خامة ولون
+  const pools = []; const PI = {}; for (const [f, x] of Object.entries(FABIN)) for (const rr of x.rows) { const c = normAr(rr.color || ''); const k = f + '|' + c; if (!(k in PI)) { PI[k] = pools.length; pools.push({f, c, q: 0, col: rr.color || ''}); } pools[PI[k]].q += rr.qty; }
+  const TW = {}; for (const g of S.set.tree.alternates || []) if (g.length === 2 && useAlt) { TW[g[0]] = g[1]; TW[g[1]] = g[0]; }
+  const colOf = x => normAr(x.it.color || '');
+  for (const m of MD) {
+    const reqBy = (f, c) => rows.filter(x => x.M[m].inR && x.it.fabC === f && x.M[m].req > 0.0001 && (!c || colOf(x) === c)).reduce((s, x) => s + x.M[m].req, 0);
+    const poolQ = (f, c) => { const p = PI[f + '|' + c]; return p == null ? 0 : pools[p].q; };
+    rows.forEach(x => { const o = x.M[m]; const f = x.it.fabC, c = colOf(x); o.rawC = 0;
+      if (o.inR && o.req > 0.0001 && c) { const own = poolQ(f, c), tf = TW[f]; const effP = own + (tf ? Math.max(0, poolQ(tf, c) - reqBy(tf, c)) : 0); const tot = reqBy(f, c); o.rawC = tot ? o.req * Math.min(1, effP / tot) : 0; }
+      o.rem = o.inR && o.req > 0.0001 ? o.req - o.rawC : 0; });
+    rows.forEach(x => { const o = x.M[m]; const f = x.it.fabC; const bq = poolQ(f, ''); const tr = rows.filter(y => y.M[m].inR && y.it.fabC === f).reduce((s, y) => s + y.M[m].rem, 0); o.raw = o.rawC + (bq && tr ? o.rem * Math.min(1, bq / tr) : 0); o.fin = Math.max(0, o.req - o.raw);
+      o.cls = x.cls[m]; o.reqU = o.req * x.uf; o.demU = o.dem * x.uf; o.days = x.comb ? o.reqU / x.comb : 0; o.SHu = o.SH.map(v => v * x.uf); });
+  }
+  // ---- كتابة شيت الحساب
+  const CS = {}; const NR = rows.length + 1; const rng = id => `${qs_(LV.C)}!$${col(id)}$2:$${col(id)}$${NR}`;
+  cols.forEach((c, i) => CS[XLSX.utils.encode_cell({r: 0, c: i})] = {t: 's', v: c.h});
+  const PR = 'PR'; // ورقة الخام باللون جنب الحساب
+  for (const x of rows) {
+    const R = x.r; const a = id => `${col(id)}${R}`; const set = (id, v, f) => { const cell = typeof v === 'string' ? {t: 's', v} : {t: 'n', v: Number.isFinite(v) ? v : 0}; if (f) cell.f = f; CS[`${col(id)}${R}`] = cell; };
+    set('key', x.it.u); set('fabC', x.it.fabC || ''); set('fab', x.it.fab || x.it.fabC || ''); set('prod', famProduct(x.it)); set('pkey', x.pkey); set('color', x.it.color || ''); set('unit', x.it.unit || ''); set('uf', x.uf);
+    set('type', x.sellout); set('typeSp', x.spType); set('inF', x.rf ? 1 : 0); set('inS', x.rsp ? 1 : 0); set('tw', x.tw ? x.tw.r : ''); set('stock', x.stock); set('up', x.up); set('inc', x.inc); set('preFix', x.preFix);
+    ys.forEach((y, yi) => CH.forEach((c, ci) => set(`ch${yi}_${ci}`, x.chS[yi][ci] || 0)));
+    per.forEach(p => x.comps[p.id].forEach((v, k) => set(`${p.id}_c${k}`, v)));
+    x.dsp.forEach((v, i) => set('dsp' + i, v));
+    set('W0', x.W[0], wLook('G')(a('fabC'))); set('W1', x.W[1], wLook('H')(a('fabC'))); set('W2', x.W[2], wLook('I')(a('fabC')));
+    const W = [a('W0'), a('W1'), a('W2')];
+    per.forEach(p => set('fr_' + p.id, x.fr[p.id], compF([0, 1, 2, 3, 4, 5, 6].map(k => a(`${p.id}_c${k}`)), W, gCell)));
+    set('pre', x.pre, `${a('preFix')}+${a('fr_pre')}`);
+    set('frs', x.frs, P.qs.map((qi, j) => a('fr_q' + j)).join('+'));
+    const T = id => `INDEX($${col(id)}:$${col(id)},${a('tw')})`;
+    set('tws', x.tws, `IF(${a('tw')}="",0,MAX(0,${T('stock')}+${T('up')}+${T('inc')}-${T('pre')}-${T('frs')}))`);
+    set('alt0', x.alt0, useAlt ? `IF(${a('tw')}="",0,MIN(${a('tws')},MAX(0,${a('frs')}-(${a('stock')}+${a('up')}+${a('inc')}-${a('pre')}))))` : '0');
+    set('av0', x.av0, `${a('stock')}+${a('up')}+${a('inc')}-${a('pre')}+${a('alt0')}`); set('preSh', x.preSh, `MAX(0,-${a('av0')})`); set('av', x.av, `MAX(0,${a('av0')})`);
+    set('preR', x.preR, `MIN(${a('pre')},${a('stock')}+${a('inc')}+${a('up')}+${a('alt0')})`); set('stPre', x.stPre, `MIN(MAX(0,${a('stock')}),${a('pre')})`); set('facPre', x.facPre, `-MAX(0,${a('preR')}-${a('stPre')})`);
+    for (const m of MD) { const o = x.M[m]; const am = id => a(`${id}_${m}`); const so = m === 'fc' ? `${a('type')}<>"عادي"` : `${a('typeSp')}<>"عادي"`;
+      P.qs.forEach((qi, j) => set(`F${j}_${m}`, o.F[j], m === 'fc' ? `IF(${so},IF(${a('frs')}>0.0001,${a('fr_q' + j)}*${a('av')}/${a('frs')},${a('av')}/${NQ}),${a('fr_q' + j)})` : `${a('dsp' + j)}`));
+      set('dem_' + m, o.dem, P.qs.map((qi, j) => a(`F${j}_${m}`)).join('+'));
+      // أبسط: عمود "تراكمي المطلوب" = max(تراكمي الطلب + أمان − المتاح , تراكمي قبله) — المطلوب في الربع = الفرق
+      let prevExpr = '0'; P.qs.forEach((qi, j) => { const cum = P.qs.slice(0, j + 1).map((q2, k) => a(`F${k}_${m}`)).join('+'); const cumN = `MAX(${prevExpr},${cum}+${sfCell}/100*${a(`F${j}_${m}`)}-${a('av')})`;
+        const add0 = j === 0 ? (m === 'fc' ? `+IF(${a('type')}="عادي",${a('preSh')},0)` : `+IF(${a('typeSp')}="عادي",${a('preSh')},0)`) : '';
+        set(`SH${j}_${m}`, o.SH[j], `IF(${so},0,${cumN}-${prevExpr}${add0})`); prevExpr = cumN; });
+      set('req_' + m, o.req, P.qs.map((qi, j) => a(`SH${j}_${m}`)).join('+'));
+      CH.forEach((c, ci) => set(`sh${ci}_${m}`, o.sh[ci], m === 'sp' ? (ci === 0 ? '1' : '0') : `MAX(0,${a('W0')}*${a(`ch2_${ci}`)}+${a('W1')}*${a(`ch1_${ci}`)}+${a('W2')}*${a(`ch0_${ci}`)})`));
+      const sT = CH.map((c, ci) => a(`sh${ci}_${m}`)).join('+');
+      CH.forEach((c, ci) => set(`dc${ci}_${m}`, o.dc[ci], `IF((${sT})>0,${am('dem')}*${a(`sh${ci}_${m}`)}/(${sT}),${ci === 0 ? am('dem') : 0})`));
+      set('stc0_' + m, o.stc0, `MIN(MAX(0,${a('stock')}-${a('pre')}),${am('dem')})`); set('ste0_' + m, o.ste0, `MAX(0,${a('stock')}-${a('pre')}-${am('dem')})`); set('ex0_' + m, o.ex0, `MAX(0,${a('av')}-${am('dem')})`);
+      const inR = m === 'fc' ? 'inF' : 'inS';
+      set('lent_' + m, o.lent, `IF(${a('tw')}="",0,IF(AND(${a(inR)}=1,${T(inR)}=1,${T('alt0')}>0.0001),MIN(${am('ex0')},${T('alt0')}),0))`);
+      set('alt_' + m, o.alt, `${a('alt0')}-${am('lent')}`); set('avf_' + m, o.avf, `${a('av')}-${am('lent')}`);
+      set('ste_' + m, o.ste, `${am('ste0')}-MIN(${am('ste0')},${am('lent')})`); set('stc_' + m, o.stc, `${am('stc0')}+MIN(${am('ste0')},${am('lent')})`);
+      set('exc_' + m, o.exc, `MAX(0,MIN(${am('avf')},${am('ste')}))`); set('cov_' + m, o.cov, `${am('avf')}-${am('exc')}`);
+      // الخام: باللون من جدول PR (عمود الخامة واللون والكمية) + الباقي من خام البديل
+      const RQ = `${qs_(LV.C)}!$${col('req_' + m)}:$${col('req_' + m)}`, FB = `${qs_(LV.C)}!$${col('fabC')}:$${col('fabC')}`, CB = `${qs_(LV.C)}!$${col('color')}:$${col('color')}`, IB = `${qs_(LV.C)}!$${col(inR)}:$${col(inR)}`;
+      const poolF = (f, c) => `SUMIFS(${qs_(PRN)}!$C:$C,${qs_(PRN)}!$A:$A,${f},${qs_(PRN)}!$B:$B,${c})`;
+      const reqF = (f, c) => `SUMIFS(${RQ},${FB},${f},${CB},${c},${IB},1)`;
+      const tw = `IFERROR(INDEX(${qs_(PRN)}!$F:$F,MATCH(${a('fabC')},${qs_(PRN)}!$E:$E,0)),"")`;
+      const effP = `${poolF(a('fabC'), a('color'))}+IF(${tw}="",0,MAX(0,${poolF(tw, a('color'))}-${reqF(tw, a('color'))}))`;
+      set('rawC_' + m, o.rawC, `IF(AND(${a(inR)}=1,${am('req')}>0.0001,${a('color')}<>""),IFERROR(${am('req')}*MIN(1,(${effP})/${reqF(a('fabC'), a('color'))}),0),0)`);
+      set('rem_' + m, o.rem, `IF(AND(${a(inR)}=1,${am('req')}>0.0001),${am('req')}-${am('rawC')},0)`);
+      const RM = `${qs_(LV.C)}!$${col('rem_' + m)}:$${col('rem_' + m)}`;
+      set('raw_' + m, o.raw, `${am('rawC')}+IFERROR(${am('rem')}*MIN(1,${poolF(a('fabC'), '""')}/SUMIFS(${RM},${FB},${a('fabC')},${IB},1)),0)`);
+      set('fin_' + m, o.fin, `MAX(0,${am('req')}-${am('raw')})`);
+      set('cls_' + m, o.cls); set('reqU_' + m, o.reqU, `${am('req')}*${a('uf')}`); set('demU_' + m, o.demU, `${am('dem')}*${a('uf')}`); set('days_' + m, o.days, `IF(${a('comb')}>0,${am('reqU')}/${a('comb')},0)`);
+      P.qs.forEach((qi, j) => set(`SHu${j}_${m}`, o.SHu[j], `${a(`SH${j}_${m}`)}*${a('uf')}`));
+    }
+    set('comb', x.comb); set('fkey', x.fkey);
+  }
+  CS['!ref'] = `A1:${XLSX.utils.encode_col(cols.length - 1)}${NR}`; CS['!views'] = [{RTL: true}]; CS['!cols'] = cols.map((c, i) => ({wch: i < 5 ? 22 : 12})); CS['!autofilter'] = {ref: CS['!ref']};
+  // ---- جدول الخام باللون + الخامات البديلة
+  const PS = {}; ['كود الخامة', 'اللون', 'الخام المثبت (درزن)', '', 'الخامة', 'بديلها في الخام'].forEach((h, i) => PS[XLSX.utils.encode_cell({r: 0, c: i})] = {t: 's', v: h});
+  pools.forEach((p, i) => { PS[`A${i + 2}`] = {t: 's', v: p.f}; PS[`B${i + 2}`] = {t: 's', v: p.c}; PS[`C${i + 2}`] = {t: 'n', v: p.q}; });
+  Object.entries(TW).forEach(([a2, b2], i) => { PS[`E${i + 2}`] = {t: 's', v: a2}; PS[`F${i + 2}`] = {t: 's', v: b2}; });
+  PS['!ref'] = `A1:F${Math.max(pools.length, Object.keys(TW).length) + 1}`; PS['!views'] = [{RTL: true}];
+  return {wb, WS, CS, PS, rows, cols, col, rng, P, ys, CH, RF, RS, MD, NR, NQ};
+}
+const PRN = 'الخام باللون';
+
+function liveExport(seg) {
+  const L = liveBook(seg); const {wb, rows, col, P, ys, CH, MD, NR} = L; const C = qs_(LV.C);
+  const enc = (r, c) => XLSX.utils.encode_cell({r, c}); const r3n = v => Number.isFinite(v) ? Math.round(v * 1000) / 1000 : 0;
+  const newWS = () => ({}); const fin = (ws, nc, nr, wch) => { ws['!ref'] = `A1:${XLSX.utils.encode_col(Math.max(0, nc - 1))}${Math.max(1, nr)}`; ws['!views'] = [{RTL: true}]; ws['!cols'] = Array.from({length: nc}, (_, i) => ({wch: (wch && wch[i]) || (i < 2 ? 28 : 16)})); return ws; };
+  const cS = (ws, r, c, v) => { if (v === '' || v == null) return; ws[enc(r, c)] = typeof v === 'number' ? {t: 'n', v: r3n(v)} : {t: 's', v: String(v)}; };
+  const cF = (ws, r, c, f, v, z) => { ws[enc(r, c)] = {t: typeof v === 'string' ? 's' : 'n', v: typeof v === 'string' ? v : r3n(v), f}; if (z) ws[enc(r, c)].z = z; };
+  const RG = id => `${C}!$${col(id)}$2:$${col(id)}$${NR}`;
+  const KM = m => ({dem: 'dem_' + m, pre: 'preR', stock: 'stock', stPre: 'stPre', stCover: 'stc_' + m, stExcess: 'ste_' + m, done: 'inc', up: 'up', facPre: 'facPre', alt: 'alt_' + m, avail: 'avf_' + m, cover: 'cov_' + m, excess: 'exc_' + m, req: 'req_' + m, raw: 'raw_' + m, fin: 'fin_' + m});
+  const RI = new Map(rows.map(x => [x.it.u, x]));
+  const out = {};
+  for (const m of MD) {
+    const R = m === 'fc' ? L.RF : L.RS; const G = aggReport(R.rows); const dl = m === 'sp' ? 'طلب المبيعات' : 'الطلب المتوقع'; const inR = m === 'fc' ? 'inF' : 'inS'; const K = KM(m);
+    const H = [...ys.flatMap(y => [...CH.map(c => `مبيعات ${y} ${c}`), `مبيعات ${y} الإجمالي`]), ...CH.map(c => `${dl} ${c}`), ...RPH(dl).map((h, i) => i === 0 ? `${dl} الإجمالي` : h), ...P.qs.map(qi => `مطلوب للانتاج ${qLabel(qi)} (قبل الخام)`)];
+    const liveIds = [...CH.map((c, ci) => `dc${ci}_${m}`), ...RPK.map(k => K[k]), ...P.qs.map((qi, j) => `SH${j}_${m}`)];
+    const appVals = x => [...(x.demCh || CH.map(() => 0)), ...RPK.map(k => x[k]), ...x.SH];
+    const salesVals = x => x.sales.flatMap((s, i) => [...(x.chS ? x.chS[i] : CH.map(() => 0)), s]);
+    // تفصيل
+    const det = newWS(); const dh = ['الخامة', 'الصنف', 'الموديل', 'الريشيو', 'اللون', 'الكود الموحد', 'الوحدة', ...H]; dh.forEach((h, i) => cS(det, 0, i, h)); let rr = 1;
+    G.forEach(g => g.kids.forEach(r => { const x = RI.get(r.it.u); [g.fab, g.prod, r.it.model, r.it.ratio, r.it.color, r.it.u, r.it.unit].forEach((v, i) => cS(det, rr, i, v || '')); let c = 7;
+      salesVals(r).forEach(v => cS(det, rr, c++, v)); const av = appVals(r); liveIds.forEach((id, k) => cF(det, rr, c++, `${C}!${col(id)}${x.r}`, av[k])); rr++; }));
+    fin(det, dh.length, rr, [16, 26, 26, 10, 10, 16, 8]);
+    // ملخص بالصنف (عمود مفتاح مخفي في الآخر)
+    const sum = newWS(); const sh = ['الخامة', 'الصنف', ...H, 'مفتاح']; sh.forEach((h, i) => cS(sum, 0, i, h)); const kc = sh.length - 1; rr = 1;
+    G.forEach(g => { cS(sum, rr, 0, g.fab); cS(sum, rr, 1, g.prod); let c = 2; salesVals(g).forEach(v => cS(sum, rr, c++, v)); const av = appVals(g);
+      const kr = enc(rr, kc).replace(/\d+/, m2 => '$' + m2); cS(sum, rr, kc, g.key);
+      liveIds.forEach((id, k) => cF(sum, rr, c++, `SUMIFS(${RG(id)},${RG('pkey')},$${XLSX.utils.encode_col(kc)}${rr + 1},${RG(inR)},1)`, av[k])); rr++; });
+    fin(sum, sh.length, rr); sum['!cols'][kc] = {hidden: true, wch: 10};
+    // بالخامة
+    const FB = {}; for (const g of G) { const x = FB[g.fab] || (FB[g.fab] = {fab: g.fab, fabC: g.fabC, sales: g.sales.map(() => 0), chS: g.chS.map(a => a.map(() => 0)), demCh: g.demCh.map(() => 0), SH: g.SH.map(() => 0), ...Object.fromEntries(RPK.map(k => [k, 0]))}); g.sales.forEach((v, i) => x.sales[i] += v); g.chS.forEach((a, i) => a.forEach((v, j) => x.chS[i][j] += v)); g.demCh.forEach((v, i) => x.demCh[i] += v); RPK.forEach(k => x[k] += g[k]); g.SH.forEach((v, i) => x.SH[i] += v); }
+    const fabs = newWS(); const fh = ['الخامة', 'كود الخامة', ...H, 'خام جاي كله (درزن)']; fh.forEach((h, i) => cS(fabs, 0, i, h)); rr = 1;
+    const FL = Object.values(FB).sort((a, b) => b.fin - a.fin || b.req - a.req);
+    FL.forEach(x => { cS(fabs, rr, 0, x.fab); cS(fabs, rr, 1, x.fabC || ''); let c = 2; salesVals(x).forEach(v => cS(fabs, rr, c++, v)); const av = appVals(x);
+      liveIds.forEach((id, k) => cF(fabs, rr, c++, `SUMIFS(${RG(id)},${RG('fab')},$A${rr + 1},${RG(inR)},1)`, av[k])); cS(fabs, rr, c, (FABIN[x.fabC] || {}).qty || 0); rr++; });
+    cS(fabs, rr, 0, 'الإجمالي'); for (let c = 2; c < fh.length; c++) { const cl = XLSX.utils.encode_col(c); let v = 0; for (let r2 = 1; r2 < rr; r2++) { const cell = fabs[enc(r2, c)]; if (cell) v += +cell.v || 0; } cF(fabs, rr, c, `SUM(${cl}2:${cl}${rr})`, v); } rr++;
+    fin(fabs, fh.length, rr);
+    out[m] = {det, sum, fabs, G, FL};
+  }
+  const add = (n, ws) => XLSX.utils.book_append_sheet(wb, ws, n);
+  add(LV.W, L.WS);
+  add('بالخامة - التوقع', out.fc.fabs); add('ملخص - التوقع', out.fc.sum); add('تفصيل - التوقع', out.fc.det);
+  if (out.sp) {
+    add('بالخامة - طلب المبيعات', out.sp.fabs); add('ملخص - طلب المبيعات', out.sp.sum); add('تفصيل - طلب المبيعات', out.sp.det);
+    // مقارنة بالصنف
+    const M = {}; out.fc.G.forEach(g => M[g.key] = {key: g.key, fab: g.fab, fabC: g.fabC, prod: g.prod, a: g}); out.sp.G.forEach(g => (M[g.key] || (M[g.key] = {key: g.key, fab: g.fab, fabC: g.fabC, prod: g.prod})).b = g);
+    const sumK = (id, inR, kc) => `SUMIFS(${RG(id)},${RG('pkey')},${kc},${RG(inR)},1)`;
+    const cmp = newWS(); ['الخامة', 'الصنف', 'الطلب - التوقع', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - التوقع', 'مطلوب للانتاج - المبيعات', 'الفرق', 'مفتاح'].forEach((h, i) => cS(cmp, 0, i, h)); let rr = 1;
+    Object.values(M).sort((x, y) => x.fab.localeCompare(y.fab)).forEach(r => { const R1 = rr + 1; const fa = r.a ? r.a.dem : 0, fb = r.b ? r.b.dem : 0, qa = r.a ? r.a.req : 0, qb = r.b ? r.b.req : 0;
+      cS(cmp, rr, 0, r.fab); cS(cmp, rr, 1, r.prod); cS(cmp, rr, 9, r.key);
+      cF(cmp, rr, 2, sumK('dem_fc', 'inF', `$J${R1}`), fa); cF(cmp, rr, 3, sumK('dem_sp', 'inS', `$J${R1}`), fb); cF(cmp, rr, 4, `D${R1}-C${R1}`, fb - fa); cF(cmp, rr, 5, `IF(C${R1}<>0,(D${R1}-C${R1})/C${R1}*100,"")`, fa ? (fb - fa) / fa * 100 : '');
+      cF(cmp, rr, 6, sumK('req_fc', 'inF', `$J${R1}`), qa); cF(cmp, rr, 7, sumK('req_sp', 'inS', `$J${R1}`), qb); cF(cmp, rr, 8, `H${R1}-G${R1}`, qb - qa); rr++; });
+    add('مقارنة', fin(cmp, 10, rr)); cmp['!cols'][9] = {hidden: true};
+    // مقارنة بالخامة
+    const FB = {}; Object.values(M).forEach(r => { const k = r.fab; const x = FB[k] || (FB[k] = {fab: k, fabC: r.fabC, n: 0, fa: 0, fb: 0, qa: 0, qb: 0}); x.n++; x.fa += r.a ? r.a.dem : 0; x.fb += r.b ? r.b.dem : 0; x.qa += r.a ? r.a.req : 0; x.qb += r.b ? r.b.req : 0; });
+    const tag = c => { const it = {fabC: c, color: ''}; return isDisc(it) ? 'تصفية' : isDiscFc(it) ? 'تصفية في التوقع' : ''; };
+    const rowsF = Object.values(FB).map(x => ({...x, t: tag(x.fabC)})).sort((p, q) => (!!p.t - !!q.t) || (q.fa - p.fa));
+    const cf = newWS(); ['الخامة', 'عدد المنتجات', 'الطلب - التوقع', 'الطلب - المبيعات', 'الفرق', 'الفرق %', 'مطلوب للانتاج - التوقع', 'مطلوب للانتاج - المبيعات', 'الفرق', 'تصفية؟'].forEach((h, i) => cS(cf, 0, i, h)); rr = 1;
+    const sumF = (id, inR, R1) => `SUMIFS(${RG(id)},${RG('fab')},$A${R1},${RG(inR)},1)`;
+    rowsF.forEach(x => { const R1 = rr + 1; cS(cf, rr, 0, x.fab); cS(cf, rr, 1, x.n); cF(cf, rr, 2, sumF('dem_fc', 'inF', R1), x.fa); cF(cf, rr, 3, sumF('dem_sp', 'inS', R1), x.fb); cF(cf, rr, 4, `D${R1}-C${R1}`, x.fb - x.fa); cF(cf, rr, 5, `IF(C${R1}<>0,(D${R1}-C${R1})/C${R1},"")`, x.fa ? (x.fb - x.fa) / x.fa : '');
+      cF(cf, rr, 6, sumF('req_fc', 'inF', R1), x.qa); cF(cf, rr, 7, sumF('req_sp', 'inS', R1), x.qb); cF(cf, rr, 8, `H${R1}-G${R1}`, x.qb - x.qa); cS(cf, rr, 9, x.t); rr++; });
+    { const R1 = rr + 1, e = rr; cS(cf, rr, 0, 'الإجمالي'); const s = k => rowsF.reduce((a, x) => a + x[k], 0); cF(cf, rr, 1, `SUM(B2:B${e})`, s('n')); cF(cf, rr, 2, `SUM(C2:C${e})`, s('fa')); cF(cf, rr, 3, `SUM(D2:D${e})`, s('fb')); cF(cf, rr, 4, `D${R1}-C${R1}`, s('fb') - s('fa')); cF(cf, rr, 5, `IF(C${R1}<>0,(D${R1}-C${R1})/C${R1},"")`, s('fa') ? (s('fb') - s('fa')) / s('fa') : ''); cF(cf, rr, 6, `SUM(G2:G${e})`, s('qa')); cF(cf, rr, 7, `SUM(H2:H${e})`, s('qb')); cF(cf, rr, 8, `H${R1}-G${R1}`, s('qb') - s('qa')); rr++; }
+    add('مقارنة بالخامة', fin(cf, 10, rr));
+    // المقارنة بالربع: التوقع مقابل طلب المبيعات لكل ربع (بالخامة، وبالصنف، وبالتفصيل)
+    { const QL = P.qs.map(qi => qLabel(qi)); const QH = [...QL.flatMap(q => [`التوقع ${q}`, `طلب المبيعات ${q}`, `الفرق ${q}`, `مطلوب للانتاج التوقع ${q}`, `مطلوب للانتاج المبيعات ${q}`]), 'التوقع الإجمالي', 'طلب المبيعات الإجمالي', 'الفرق الإجمالي', 'مطلوب للانتاج التوقع الإجمالي', 'مطلوب للانتاج المبيعات الإجمالي'];
+      const NQ2 = P.qs.length; const CLx = c => XLSX.utils.encode_col(c);
+      const vOf = list => { const v = []; P.qs.forEach((qi, j) => { const a = list.reduce((s, x) => s + (x.M.fc.inR ? x.M.fc.F[j] : 0), 0), b = list.reduce((s, x) => s + (x.M.sp.inR ? x.M.sp.F[j] : 0), 0), ra = list.reduce((s, x) => s + (x.M.fc.inR ? x.M.fc.SH[j] : 0), 0), rb = list.reduce((s, x) => s + (x.M.sp.inR ? x.M.sp.SH[j] : 0), 0); v.push(a, b, b - a, ra, rb); }); return v; };
+      // يكتب مجموعة الأعمدة: fcF/spF/fcR/spR(j) بيرجعوا معادلة كل خانة
+      const writeQ = (ws, r, c0, fx, vals) => { const R1 = r + 1; P.qs.forEach((qi, j) => { const c = c0 + j * 5; cF(ws, r, c, fx('F' + j + '_fc', 'inF'), vals[j * 5]); cF(ws, r, c + 1, fx('F' + j + '_sp', 'inS'), vals[j * 5 + 1]); cF(ws, r, c + 2, `${CLx(c + 1)}${R1}-${CLx(c)}${R1}`, vals[j * 5 + 2]); cF(ws, r, c + 3, fx('SH' + j + '_fc', 'inF'), vals[j * 5 + 3]); cF(ws, r, c + 4, fx('SH' + j + '_sp', 'inS'), vals[j * 5 + 4]); });
+        const t = c0 + NQ2 * 5; [0, 1, 2, 3, 4].forEach(k => { const parts = P.qs.map((qi, j) => `${CLx(c0 + j * 5 + k)}${R1}`).join('+'); cF(ws, r, t + k, parts, P.qs.reduce((s, qi, j) => s + vals[j * 5 + k], 0)); }); };
+      const both = rows.filter(x => x.M.fc.inR || x.M.sp.inR);
+      // تفصيل
+      const qd = newWS(); const dh = ['الخامة', 'الصنف', 'الموديل', 'الريشيو', 'اللون', 'الكود الموحد', 'الوحدة', ...QH]; dh.forEach((h, i) => cS(qd, 0, i, h)); let r = 1;
+      both.slice().sort((p, q) => (p.it.fab || '').localeCompare(q.it.fab || '') || famProduct(p.it).localeCompare(famProduct(q.it)) || String(p.it.u).localeCompare(String(q.it.u))).forEach(x => {
+        [x.it.fab || x.it.fabC, famProduct(x.it), x.it.model, x.it.ratio, x.it.color, x.it.u, x.it.unit].forEach((v, i) => cS(qd, r, i, v || ''));
+        writeQ(qd, r, 7, (id, inR) => `${C}!${col(id)}${x.r}*${C}!${col(inR)}${x.r}`, vOf([x])); r++; });
+      fin(qd, dh.length, r, [16, 26, 26, 10, 10, 16, 8]);
+      // ملخص بالصنف
+      const PK = {}; both.forEach(x => (PK[x.pkey] || (PK[x.pkey] = {key: x.pkey, fab: x.it.fab || x.it.fabC || '', prod: famProduct(x.it), L: []})).L.push(x));
+      const qs2 = newWS(); const sh = ['الخامة', 'الصنف', ...QH, 'مفتاح']; sh.forEach((h, i) => cS(qs2, 0, i, h)); const kc = sh.length - 1; r = 1;
+      Object.values(PK).sort((p, q) => p.fab.localeCompare(q.fab) || p.prod.localeCompare(q.prod)).forEach(g => { cS(qs2, r, 0, g.fab); cS(qs2, r, 1, g.prod); cS(qs2, r, kc, g.key); const R1 = r + 1;
+        writeQ(qs2, r, 2, (id, inR) => `SUMIFS(${RG(id)},${RG('pkey')},$${CLx(kc)}${R1},${RG(inR)},1)`, vOf(g.L)); r++; });
+      fin(qs2, sh.length, r); qs2['!cols'][kc] = {hidden: true};
+      // بالخامة + إجمالي
+      const FK = {}; both.forEach(x => (FK[x.it.fab || x.it.fabC || ''] || (FK[x.it.fab || x.it.fabC || ''] = {fab: x.it.fab || x.it.fabC || '', fabC: x.it.fabC, L: []})).L.push(x));
+      const qf = newWS(); const fh = ['الخامة', 'كود الخامة', ...QH]; fh.forEach((h, i) => cS(qf, 0, i, h)); r = 1;
+      const FLq = Object.values(FK).map(g => ({...g, v: vOf(g.L)})).sort((p, q) => q.v[q.v.length - 4] - p.v[p.v.length - 4] || q.v.reduce((a, b) => a + b, 0) - p.v.reduce((a, b) => a + b, 0));
+      FLq.forEach(g => { cS(qf, r, 0, g.fab); cS(qf, r, 1, g.fabC || ''); const R1 = r + 1; writeQ(qf, r, 2, (id, inR) => `SUMIFS(${RG(id)},${RG('fab')},$A${R1},${RG(inR)},1)`, g.v); r++; });
+      cS(qf, r, 0, 'الإجمالي'); for (let c = 2; c < fh.length; c++) { let v = 0; for (let r2 = 1; r2 < r; r2++) { const cell = qf[enc(r2, c)]; if (cell) v += +cell.v || 0; } cF(qf, r, c, `SUM(${CLx(c)}2:${CLx(c)}${r})`, v); } r++;
+      fin(qf, fh.length, r);
+      add('بالربع - بالخامة', qf); add('بالربع - ملخص', qs2); add('بالربع - تفصيل', qd); }
+    // مقارنة طلب الداخل مع التاريخي
+    { const ysA = ys; const sd = S.sales[ysA[ysA.length - 1]] || {}; const last = sd.maxDate ? dmyG(parseISO(sd.maxDate)) : '';
+      const H = ['الخامة', 'الصنف', ...ysA.map((y, i) => `بيع الداخل ${y}` + (i === ysA.length - 1 && last ? ` (لحد ${last})` : '')), 'طلب المبيعات 2027 (داخل)', 'التوقع 2027 — الداخل', ...ysA.slice(-2).map(y => `الطلب ÷ ${y} %`), 'تصفية؟', 'مفتاح'];
+      const nY = ysA.length, cPl = 2 + nY, cFc = cPl + 1, cR = cFc + 1, cT = cR + 2, cK = cT + 1; const CL = c => XLSX.utils.encode_col(c);
+      const rowsH = Object.values(M).map(r => { const g = r.a || r.b; const ch = (r.a && r.a.chS) || ysA.map(() => [0, 0, 0]); const sales = ch.map(c => c[0] || 0); const pl = r.b ? r.b.dem : 0; const fcD = r.a && r.a.demCh ? r.a.demCh[0] : 0;
+        return {key: r.key, fab: r.fab, prod: r.prod, sales, pl, fcD, t: tag(g.fabC)}; }).filter(x => x.pl > 0.001 || x.sales.some(v => Math.abs(v) > 0.001)).sort((p, q) => p.fab.localeCompare(q.fab) || q.pl - p.pl);
+      const byF = {}; rowsH.forEach(x => { const f = byF[x.fab] || (byF[x.fab] = {fab: x.fab, sales: ysA.map(() => 0), pl: 0, fcD: 0, t: x.t}); x.sales.forEach((v, i) => f.sales[i] += v); f.pl += x.pl; f.fcD += x.fcD; });
+      const ws = newWS(); let r = 0; const head = () => { H.forEach((h, i) => cS(ws, r, i, h)); r++; };
+      const line = (a1, a2, x, fcF, t, key) => { const R1 = r + 1; cS(ws, r, 0, a1); cS(ws, r, 1, a2); x.sales.forEach((v, i) => cS(ws, r, 2 + i, v)); cS(ws, r, cPl, x.pl); cF(ws, r, cFc, fcF(R1), x.fcD);
+        ysA.slice(-2).forEach((y, i) => { const sc = CL(2 + nY - 2 + i); const s = x.sales[nY - 2 + i]; cF(ws, r, cR + i, `IF(${sc}${R1}>0.001,${CL(cPl)}${R1}/${sc}${R1},"")`, s > 0.001 ? x.pl / s : ''); }); cS(ws, r, cT, t || ''); if (key) cS(ws, r, cK, key); r++; };
+      const nF = Object.keys(byF).length, pr0 = 1 + nF + 1 + 1 + 1 + 1, pr1 = pr0 + rowsH.length - 1; // صفوف الأصناف تحت
+      head(); const fr0 = r + 1; Object.values(byF).sort((p, q) => (!!p.t - !!q.t) || q.pl - p.pl || q.sales[q.sales.length - 2] - p.sales[p.sales.length - 2]).forEach(f => line(f.fab, 'إجمالي الخامة', f, R1 => `SUMIFS($${CL(cFc)}$${pr0}:$${CL(cFc)}$${pr1},$A$${pr0}:$A$${pr1},$A${R1})`, f.t)); const fr1 = r;
+      const tot = rowsH.reduce((s, x) => { x.sales.forEach((v, i) => s.sales[i] += v); s.pl += x.pl; s.fcD += x.fcD; return s; }, {sales: ysA.map(() => 0), pl: 0, fcD: 0});
+      line('الإجمالي', '', tot, () => `SUM(${CL(cFc)}${fr0}:${CL(cFc)}${fr1})`); r++; head();
+      rowsH.forEach(x => line(x.fab, x.prod, x, R1 => `SUMIFS(${RG('dc0_fc')},${RG('pkey')},$${CL(cK)}${R1},${RG('inF')},1)`, x.t, x.key));
+      r++; cS(ws, r++, 0, `بيع الداخل = بيع المستودعات اللي مش تصدير ولا موقع، بعد المرتجعات. ${ysA[ysA.length - 1]} لسه مش سنة كاملة. "الطلب ÷ السنة %" = طلب المبيعات 2027 ÷ بيع الداخل في السنة دي. التوقع بيتغير مع شيت الأوزان.`);
+      add('مقارنة طلب الداخل مع التاريخي', fin(ws, H.length, r)); ws['!cols'][cK] = {hidden: true}; }
+  }
+  try { add('طاقات المصانع', liveCap(seg, L, RG)); } catch (e) { console.error(e); }
+  try { add('التغطية', liveCover(seg, L, wb)); } catch (e) { console.error(e); }
+  add(LV.C, L.CS); add(PRN, L.PS); if (L.VS) add(LV.V, L.VS);
+  wb.Workbook = {Views: [{RTL: true}]};
+  return wb;
+}
+
+function liveCap(seg, L, RG) {
+  const P = L.P; const T = today(); const facs = S.set.factories; const MD = L.MD;
+  const QS = P.qs.map(qi => { const a = new Date(Math.max(qStart(qi), T)), b = qEnd(qi); return {qi, a, b, W: Object.fromEntries(facs.map(f => [f.id, b >= a ? workDays(f, a, b) : 0]))}; });
+  const ref = S.set.caps.find(c => c.fab === '04' && c.emb === 'مطرز') || S.set.caps[0];
+  const refRates = {}; if (ref) for (const f of facs) if (!ref.allow || ref.allow === 'both' || ref.allow === f.id) refRates[f.id] = rateDz(ref, f.id);
+  const refComb = Object.values(refRates).reduce((x, y) => x + y, 0); const refName = ref ? `${S.set.tree.fabric[ref.fab] || ref.fab} ${ref.emb && ref.emb !== '*' ? ref.emb : ''}`.trim() : '';
+  const sum = v => v.reduce((x, y) => x + y, 0); const months = P.qs.length * 3;
+  const Wq = QS.map(q => Math.max(...facs.map(f => q.W[f.id]))); const Wt = sum(Wq);
+  const capQ = QS.map(q => facs.reduce((s, f) => s + q.W[f.id] * (refRates[f.id] || 0), 0)); const capT = sum(capQ);
+  const BK = bookedLoad(); const nxQ = QS.map(() => 0);
+  for (const f of facs) { const o = BK.F[f.id]; let left = o.days; QS.forEach((q, i) => { const t = Math.min(left, q.W[f.id]); left -= t; nxQ[i] += o.days ? o.dz * t / o.days : 0; }); }
+  const nxT = sum(nxQ);
+  const V = {}; for (const m of MD) { const o = {sales: 0, dz: P.qs.map(() => 0), days: 0, ext: 0, noCap: 0, G: {}}; for (const x of L.rows) { const mm = x.M[m]; if (!mm.inR) continue; if (mm.cls === 'ext') o.ext += mm.reqU; else if (mm.cls === 'nocap') o.noCap += mm.reqU; else if (mm.cls === 'f') { o.sales += mm.demU; mm.SHu.forEach((v, i) => o.dz[i] += v); o.days += mm.days; const g = o.G[x.fkey] || (o.G[x.fkey] = {rate: x.comb, dz: 0, days: 0, facs: Object.keys(famRates(x.it))}); g.dz += mm.reqU; g.days += mm.days; } } V[m] = o; }
+  const ws = {}; const enc = (r, c) => XLSX.utils.encode_cell({r, c}); const r3n = v => Math.round(v * 1000) / 1000;
+  const S_ = (r, c, v) => { if (v === '' || v == null) return; ws[enc(r, c)] = typeof v === 'number' ? {t: 'n', v: r3n(v)} : {t: 's', v}; };
+  const F_ = (r, c, f, v) => ws[enc(r, c)] = {t: 'n', f, v: r3n(v)};
+  const cnt = (m, cls, id) => `SUMIFS(${RG(id)},${RG('cls_' + m)},"${cls}",${RG(m === 'fc' ? 'inF' : 'inS')},1)`;
+  let r = 0; const B = MD.includes('sp');
+  S_(r, 0, 'طاقات المصانع وإشغالها — المطلوب للإنتاج بعد المخزون وتحت التشغيل (بيتغير مع شيت الأوزان)'); r++;
+  S_(r, 0, 'البند'); S_(r, 1, 'التوقع'); if (B) S_(r, 2, 'خطة المبيعات'); r++;
+  S_(r, 0, 'الفترة'); S_(r, 1, `${dmy(QS[0].a)} → ${dmy(QS[QS.length - 1].b)}`); r++;
+  const rCap = r + 1; S_(r, 0, `طاقة المصانع (درزن ${refName})`); S_(r, 1, capT); if (B) S_(r, 2, capT); r++;
+  for (const f of facs) { S_(r, 0, `   منها ${f.name} (${sum(QS.map(q => q.W[f.id]))} يوم شغل من غير الجمعة والأعياد)`); const v = sum(QS.map(q => q.W[f.id] * (refRates[f.id] || 0))); S_(r, 1, v); if (B) S_(r, 2, v); r++; }
+  const cols = B ? [['fc', 1], ['sp', 2]] : [['fc', 1]]; const CL = c => XLSX.utils.encode_col(c);
+  S_(r, 0, 'البيع المتوقع كله (درزن)'); cols.forEach(([m, c]) => F_(r, c, `SUMIFS(${RG('demU_' + m)},${RG(m === 'fc' ? 'inF' : 'inS')},1)`, L.rows.reduce((s, x) => s + (x.M[m].inR ? x.M[m].demU : 0), 0))); r++;
+  const rSales = r + 1; S_(r, 0, '   منه على مصانعنا (من غير التصفية والجاهز من الهند) (درزن)'); cols.forEach(([m, c]) => F_(r, c, cnt(m, 'f', 'demU_' + m), V[m].sales)); r++;
+  const rNaw = r + 1; S_(r, 0, 'النواقص = البيع − المتوفر (مخزون + تام + تحت الإنتاج) (درزن)'); cols.forEach(([m, c]) => F_(r, c, cnt(m, 'f', 'reqU_' + m), sum(V[m].dz))); r++;
+  const rNx = r + 1; S_(r, 0, '+ تحت الإنتاج اللي هيكمل في السنة الجديدة (بياخد من طاقتها) (درزن)'); cols.forEach(([m, c]) => S_(r, c, nxT)); r++;
+  const rRq = r + 1; S_(r, 0, 'المطلوب للتشغيل في الخطة (درزن)'); cols.forEach(([m, c]) => F_(r, c, `${CL(c)}${rNaw}+${CL(c)}${rNx}`, sum(V[m].dz) + nxT)); r++;
+  const rIdle = r + 1; S_(r, 0, 'الطاقة العاطلة = الطاقة − المطلوب للتشغيل (درزن)'); cols.forEach(([m, c]) => F_(r, c, `${CL(c)}${rCap}-${CL(c)}${rRq}`, capT - sum(V[m].dz) - nxT)); r++;
+  S_(r, 0, 'الطاقة العاطلة بالشهور'); cols.forEach(([m, c]) => F_(r, c, `IF(${CL(c)}${rCap}>0,${CL(c)}${rIdle}/${CL(c)}${rCap}*${months},0)`, capT ? (capT - sum(V[m].dz) - nxT) / capT * months : 0)); r++;
+  S_(r, 0, 'إشغال المصانع % (بأيام الشغل لكل منتج)'); cols.forEach(([m, c]) => F_(r, c, `IF(${CL(c)}${rCap}>0,ROUND(${cnt(m, 'f', 'days_' + m)}*${refComb}/${CL(c)}${rCap}*100,1),0)`, capT ? Math.round(V[m].days * refComb / capT * 1000) / 10 : 0)); r++;
+  S_(r, 0, 'جاهز من برّه — الهند (مش على مصانعنا)'); cols.forEach(([m, c]) => F_(r, c, cnt(m, 'ext', 'reqU_' + m), V[m].ext)); r++;
+  S_(r, 0, 'منتجات مالهاش طاقة متسجلة (مش محسوبة)'); cols.forEach(([m, c]) => F_(r, c, cnt(m, 'nocap', 'reqU_' + m), V[m].noCap)); r++;
+  r++; ['الربع', 'أيام شغل', `طاقة المصانع (درزن ${refName})`, 'المطلوب للتشغيل — التوقع', 'الطاقة العاطلة — التوقع', ...(B ? ['المطلوب للتشغيل — خطة المبيعات', 'الطاقة العاطلة — خطة المبيعات'] : [])].forEach((h, i) => S_(r, i, h)); r++;
+  const q0 = r + 1;
+  QS.forEach((q, i) => { const R1 = r + 1; S_(r, 0, qLabel(q.qi)); S_(r, 1, Wq[i]); S_(r, 2, capQ[i]);
+    cols.forEach(([m], k) => { const c = 3 + k * 2; F_(r, c, `${cnt(m, 'f', `SHu${i}_${m}`)}+${r3n(nxQ[i])}`, V[m].dz[i] + nxQ[i]); F_(r, c + 1, `C${R1}-${CL(c)}${R1}`, capQ[i] - V[m].dz[i] - nxQ[i]); }); r++; });
+  { const e = r; S_(r, 0, 'الإجمالي'); S_(r, 1, Wt); S_(r, 2, capT); cols.forEach(([m], k) => { const c = 3 + k * 2; F_(r, c, `SUM(${CL(c)}${q0}:${CL(c)}${e})`, sum(V[m].dz) + nxT); F_(r, c + 1, `SUM(${CL(c + 1)}${q0}:${CL(c + 1)}${e})`, capT - sum(V[m].dz) - nxT); }); r++; }
+  r++; ['المنتج', 'المصانع', 'طاقة المصنعين/يوم (درزن)', 'المطلوب — التوقع', 'أيام — التوقع', ...(B ? ['المطلوب — خطة المبيعات', 'أيام — خطة المبيعات'] : [])].forEach((h, i) => S_(r, i, h)); r++;
+  const KS = [...new Set([...L.rows.filter(x => MD.some(m => x.M[m].inR && x.M[m].cls === 'f')).map(x => x.fkey)])];
+  const gv = (m, k) => V[m].G[k] || {dz: 0, days: 0}; KS.sort((a, b) => gv('fc', b).days - gv('fc', a).days || (B ? gv('sp', b).days - gv('sp', a).days : 0));
+  for (const k of KS) { const R1 = r + 1; const x0 = L.rows.find(x => x.fkey === k); S_(r, 0, k); S_(r, 1, Object.keys(famRates(x0.it)).map(id => (facById(id) || {}).name).join(' + ')); S_(r, 2, x0.comb);
+    cols.forEach(([m], j) => { const c = 3 + j * 2; F_(r, c, `SUMIFS(${RG('reqU_' + m)},${RG('fkey')},$A${R1},${RG('cls_' + m)},"f",${RG(m === 'fc' ? 'inF' : 'inS')},1)`, gv(m, k).dz); F_(r, c + 1, `IF($C${R1}>0,${CL(c)}${R1}/$C${R1},0)`, gv(m, k).days); }); r++; }
+  r++; S_(r, 0, 'ملحوظة: الطاقة محسوبة على المنتج المرجعي. المطلوب للتشغيل = البيع المتوقع − المتوفر (المخزون + تحت التشغيل + التام في المصانع). الطاقة العاطلة = الطاقة − المطلوب للتشغيل. أيام الشغل من غير الجمعة والأعياد والإجازات الرسمية لكل مصنع. خامات التصفية مش محسوبة.'); r++;
+  ws['!ref'] = `A1:G${r}`; ws['!views'] = [{RTL: true}]; ws['!cols'] = [{wch: 60}, {wch: 26}, {wch: 18}, {wch: 18}, {wch: 18}, {wch: 18}, {wch: 18}];
+  return ws;
+}
+
+function liveCover(seg, L, wb) {
+  const CV = coverage(seg); const months = CV.months; const NM = months.length; const enc = (r, c) => XLSX.utils.encode_cell({r, c}); const CL = c => XLSX.utils.encode_col(c);
+  const VS = {}; const r3n = v => Math.round(v * 1e6) / 1e6;
+  // حساب التغطية: صف لكل خامة: مكونات كل شهر (7) ← طلب الشهر ← التراكمي
+  const W = id => `${qs_(LV.W)}`; const look = (c, cell) => `IFERROR(INDEX(${qs_(LV.W)}!$${c}:$${c},MATCH(${cell},${qs_(LV.W)}!$A:$A,0)),${qs_(LV.W)}!$${c}$3)`;
+  const gRow = Object.keys(L.WS).map(k => k.match(/^A(\d+)$/)).filter(Boolean).find(m => L.WS[m[0]].v === 'نسبة النمو %'); const gCell = `${qs_(LV.W)}!$C$${gRow[1]}`;
+  const hdr = ['كود الخامة', 'الخامة', 'وزن الأحدث', 'وزن اللي قبله', 'وزن الأقدم'];
+  hdr.forEach((h, i) => VS[enc(2, i)] = {t: 's', v: h});
+  VS[enc(0, 0)] = {t: 's', v: 'بداية الشهر'}; VS[enc(1, 0)] = {t: 's', v: 'نهاية الشهر'};
+  const c0 = 5; const cComp = i => c0 + i * 7, cDem = i => c0 + NM * 7 + i, cCum = i => c0 + NM * 8 + i;
+  months.forEach((m, i) => { for (let k = 0; k < 7; k++) VS[enc(2, cComp(i) + k)] = {t: 's', v: `${dmyG(m.a)} مكون ${k + 1}`}; VS[enc(2, cDem(i))] = {t: 's', v: `طلب ${dmyG(m.a)}`}; VS[enc(2, cCum(i))] = {t: 's', v: `تراكمي ${dmyG(m.b)}`};
+    VS[enc(0, cDem(i))] = {t: 'n', v: xlSerial(m.a), z: 'dd/mm/yyyy'}; VS[enc(1, cDem(i))] = {t: 'n', v: xlSerial(m.b), z: 'dd/mm/yyyy'}; });
+  const fabRow = {};
+  // صفوف الخامات الأول (طلب كل شهر = مجموع أصنافها)، وتحتها صف لكل صنف بمكوناته
+  const nF = CV.rows.length, it0 = 3 + nF + 2; let ir = it0; const itemRows = [];
+  CV.rows.forEach((x, j) => { const its = itemsOfSeg(seg).filter(it => it.fabC === x.fabC && !isDiscM(it, 'fc'));
+    for (const it of its) { const comps = months.map(m => fcComp(it, m.a, m.b, unitFactor(it.unit), true)); if (!comps.some(A => A.some(v => Math.abs(v) > 1e-9))) continue; itemRows.push({r: ir++, it, comps, fabC: x.fabC}); } });
+  const IFC = `$A$${it0 + 1}:$A$${ir}`;
+  VS[enc(it0 - 1, 0)] = {t: 's', v: 'الأصناف (الطلب الشهري لكل صنف، ومش بيقل عن صفر)'};
+  for (const y of itemRows) { const R1 = y.r + 1; VS[enc(y.r, 0)] = {t: 's', v: y.fabC}; VS[enc(y.r, 1)] = {t: 's', v: y.it.u};
+    const eff = (() => { const w = ((S.set.fabW || {})[y.fabC] || [0, 0, 0]).map(v => +v || 0); return w.some(v => v > 0) ? w : (S.set.weights || [50, 30, 20]).slice(0, 3).map(v => +v || 0); })();
+    ['G', 'H', 'I'].forEach((c, k) => VS[enc(y.r, 2 + k)] = {t: 'n', f: look(c, `A${R1}`), v: eff[k]});
+    months.forEach((m, i) => { y.comps[i].forEach((v, k) => VS[enc(y.r, cComp(i) + k)] = {t: 'n', v: r3n(v)});
+      const cc = k => `${CL(cComp(i) + k)}${R1}`; VS[enc(y.r, cDem(i))] = {t: 'n', f: compF([0, 1, 2, 3, 4, 5, 6].map(cc), [`$C${R1}`, `$D${R1}`, `$E${R1}`], gCell), v: forecastPeriod(y.it.u, m.a, m.b, y.it.seg) * unitFactor(y.it.unit)}; }); }
+  CV.rows.forEach((x, j) => { const r = 3 + j; const R1 = r + 1; fabRow[x.fabC] = R1;
+    VS[enc(r, 0)] = {t: 's', v: x.fabC}; VS[enc(r, 1)] = {t: 's', v: x.fab}; let cum = 0;
+    months.forEach((m, i) => { const dc = CL(cDem(i)); const dv = x.dem[i]; VS[enc(r, cDem(i))] = {t: 'n', f: `SUMIFS($${dc}$${it0 + 1}:$${dc}$${ir},${IFC},$A${R1})`, v: dv};
+      cum += dv; VS[enc(r, cCum(i))] = {t: 'n', f: i ? `${CL(cCum(i - 1))}${R1}+${CL(cDem(i))}${R1}` : `${CL(cDem(0))}${R1}`, v: cum}; }); });
+  VS['!ref'] = `A1:${CL(cCum(NM - 1))}${Math.max(ir, 4)}`; VS['!views'] = [{RTL: true}];
+  // شيت التغطية
+  const ws = {}; const S_ = (r, c, v) => { if (v === '' || v == null) return; ws[enc(r, c)] = typeof v === 'number' ? {t: 'n', v: Math.round(v * 1000) / 1000} : {t: 's', v}; };
+  ['الخامة', 'البيع المتوقع لحد آخر الخطة', 'مخزون + تام + بيخلص في 2026', 'يكفي لحد', '+ تحت الإنتاج في السنة الجديدة', 'يكفي لحد', '+ الخام اللي في الطريق', 'يكفي لحد'].forEach((h, i) => S_(0, i, h));
+  const V = qs_(LV.V); const endTxt = 'بعد ' + dmyG(CV.end);
+  const cumR = R => `${V}!$${CL(cCum(0))}$${R}:$${CL(cCum(NM - 1))}$${R}`, demR = R => `${V}!$${CL(cDem(0))}$${R}:$${CL(cDem(NM - 1))}$${R}`, aR = `${V}!$${CL(cDem(0))}$1:$${CL(cDem(NM - 1))}$1`, bR = `${V}!$${CL(cDem(0))}$2:$${CL(cDem(NM - 1))}$2`;
+  const until = (Lx, R) => { const n = `COUNTIF(${cumR(R)},"<"&${Lx})`; return `IF(${n}>=${NM},"${endTxt}",INDEX(${aR},${n}+1)+ROUND((INDEX(${bR},${n}+1)-INDEX(${aR},${n}+1))*IFERROR((${Lx}-IF(${n}=0,0,INDEX(${cumR(R)},${n})))/INDEX(${demR(R)},${n}+1),0),0))`; };
+  const dd = d => d ? xlSerial(d) : endTxt;
+  CV.rows.forEach((x, j) => { const r = j + 1, R1 = r + 1, VR = fabRow[x.fabC];
+    S_(r, 0, x.fab); ws[enc(r, 1)] = {t: 'n', f: `SUM(${demR(VR)})`, v: Math.round(x.tot * 1000) / 1000};
+    S_(r, 2, x.l1); const dc = (c, Lx, d) => { const v = dd(d); ws[enc(r, c)] = {t: typeof v === 'number' ? 'n' : 's', v, f: until(Lx, VR), z: 'dd/mm/yyyy'}; };
+    dc(3, `C${R1}`, x.d1); S_(r, 4, x.next); if (x.next) dc(5, `(C${R1}+E${R1})`, x.d2); S_(r, 6, x.raw); if (x.raw) dc(7, `(C${R1}+E${R1}+G${R1})`, x.d3); });
+  let r = CV.rows.length + 2; S_(r, 0, `من تاريخ المخزون ${dmyG(CV.T)}. التغطية على مستوى الخامة كلها (بتفترض إن المتاح في الريشيوهات والألوان المطلوبة). التواريخ بتتغير مع شيت الأوزان.`);
+  ws['!ref'] = `A1:H${r + 1}`; ws['!views'] = [{RTL: true}]; ws['!cols'] = [{wch: 28}, {wch: 18}, {wch: 18}, {wch: 14}, {wch: 18}, {wch: 14}, {wch: 18}, {wch: 14}];
+  L.VS = VS;
+  return ws;
+}
 </script>
 </body></html>
