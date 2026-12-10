@@ -2979,31 +2979,42 @@ function liveExport(seg) {
     { const R1 = rr + 1, e = rr; cS(cf, rr, 0, 'الإجمالي'); const s = k => rowsF.reduce((a, x) => a + x[k], 0); cF(cf, rr, 1, `SUM(B2:B${e})`, s('n')); cF(cf, rr, 2, `SUM(C2:C${e})`, s('fa')); cF(cf, rr, 3, `SUM(D2:D${e})`, s('fb')); cF(cf, rr, 4, `D${R1}-C${R1}`, s('fb') - s('fa')); cF(cf, rr, 5, `IF(C${R1}<>0,(D${R1}-C${R1})/C${R1},"")`, s('fa') ? (s('fb') - s('fa')) / s('fa') : ''); cF(cf, rr, 6, `SUM(G2:G${e})`, s('qa')); cF(cf, rr, 7, `SUM(H2:H${e})`, s('qb')); cF(cf, rr, 8, `H${R1}-G${R1}`, s('qb') - s('qa')); rr++; }
     add('مقارنة بالخامة', fin(cf, 10, rr));
     // المقارنة بالربع: التوقع مقابل طلب المبيعات لكل ربع (بالخامة، وبالصنف، وبالتفصيل)
-    { const QL = P.qs.map(qi => qLabel(qi)); const QH = [...QL.flatMap(q => [`التوقع ${q}`, `طلب المبيعات ${q}`, `الفرق ${q}`, `مطلوب للانتاج التوقع ${q}`, `مطلوب للانتاج المبيعات ${q}`]), 'التوقع الإجمالي', 'طلب المبيعات الإجمالي', 'الفرق الإجمالي', 'مطلوب للانتاج التوقع الإجمالي', 'مطلوب للانتاج المبيعات الإجمالي'];
+    { const QL = P.qs.map(qi => qLabel(qi)); const GH = q => [`التوقع ${q}`, `طلب المبيعات ${q}`, `الفرق ${q}`, `مطلوب للانتاج التوقع ${q}`, `منه جاهز من الهند — التوقع ${q}`, `المطلوب من مصانعنا — التوقع ${q}`, `مطلوب للانتاج المبيعات ${q}`, `منه جاهز من الهند — المبيعات ${q}`, `المطلوب من مصانعنا — المبيعات ${q}`]; const QH = [...QL.flatMap(GH), ...GH('الإجمالي')]; const GW = 9;
+      const NX = capNx(P);
       const NQ2 = P.qs.length; const CLx = c => XLSX.utils.encode_col(c);
-      const vOf = list => { const v = []; P.qs.forEach((qi, j) => { const a = list.reduce((s, x) => s + (x.M.fc.inR ? x.M.fc.F[j] : 0), 0), b = list.reduce((s, x) => s + (x.M.sp.inR ? x.M.sp.F[j] : 0), 0), ra = list.reduce((s, x) => s + (x.M.fc.inR ? x.M.fc.SH[j] : 0), 0), rb = list.reduce((s, x) => s + (x.M.sp.inR ? x.M.sp.SH[j] : 0), 0); v.push(a, b, b - a, ra, rb); }); return v; };
+      const vOf = list => { const v = []; const S2 = (m, f) => list.reduce((s, x) => s + (x.M[m].inR ? f(x.M[m]) : 0), 0); P.qs.forEach((qi, j) => { const a = S2('fc', o => o.F[j]), b = S2('sp', o => o.F[j]); v.push(a, b, b - a, S2('fc', o => o.SH[j]), S2('fc', o => o.cls === 'ext' ? o.SH[j] : 0), S2('fc', o => o.cls === 'f' ? o.SH[j] : 0), S2('sp', o => o.SH[j]), S2('sp', o => o.cls === 'ext' ? o.SH[j] : 0), S2('sp', o => o.cls === 'f' ? o.SH[j] : 0)); }); return v; };
       // يكتب مجموعة الأعمدة: fcF/spF/fcR/spR(j) بيرجعوا معادلة كل خانة
-      const writeQ = (ws, r, c0, fx, vals) => { const R1 = r + 1; P.qs.forEach((qi, j) => { const c = c0 + j * 5; cF(ws, r, c, fx('F' + j + '_fc', 'inF'), vals[j * 5]); cF(ws, r, c + 1, fx('F' + j + '_sp', 'inS'), vals[j * 5 + 1]); cF(ws, r, c + 2, `${CLx(c + 1)}${R1}-${CLx(c)}${R1}`, vals[j * 5 + 2]); cF(ws, r, c + 3, fx('SH' + j + '_fc', 'inF'), vals[j * 5 + 3]); cF(ws, r, c + 4, fx('SH' + j + '_sp', 'inS'), vals[j * 5 + 4]); });
-        const t = c0 + NQ2 * 5; [0, 1, 2, 3, 4].forEach(k => { const parts = P.qs.map((qi, j) => `${CLx(c0 + j * 5 + k)}${R1}`).join('+'); cF(ws, r, t + k, parts, P.qs.reduce((s, qi, j) => s + vals[j * 5 + k], 0)); }); };
+      // fx(عمود, عمود "في التقرير", فلتر الطاقة أو null)
+      const writeQ = (ws, r, c0, fx, vals) => { const R1 = r + 1; P.qs.forEach((qi, j) => { const c = c0 + j * GW; const V = k => vals[j * GW + k];
+          cF(ws, r, c, fx('F' + j + '_fc', 'inF'), V(0)); cF(ws, r, c + 1, fx('F' + j + '_sp', 'inS'), V(1)); cF(ws, r, c + 2, `${CLx(c + 1)}${R1}-${CLx(c)}${R1}`, V(2));
+          cF(ws, r, c + 3, fx('SH' + j + '_fc', 'inF'), V(3)); cF(ws, r, c + 4, fx('SH' + j + '_fc', 'inF', 'cls_fc', 'ext'), V(4)); cF(ws, r, c + 5, fx('SH' + j + '_fc', 'inF', 'cls_fc', 'f'), V(5));
+          cF(ws, r, c + 6, fx('SH' + j + '_sp', 'inS'), V(6)); cF(ws, r, c + 7, fx('SH' + j + '_sp', 'inS', 'cls_sp', 'ext'), V(7)); cF(ws, r, c + 8, fx('SH' + j + '_sp', 'inS', 'cls_sp', 'f'), V(8)); });
+        const t = c0 + NQ2 * GW; for (let k = 0; k < GW; k++) { const parts = P.qs.map((qi, j) => `${CLx(c0 + j * GW + k)}${R1}`).join('+'); cF(ws, r, t + k, k === 2 ? `${CLx(t + 1)}${R1}-${CLx(t)}${R1}` : parts, P.qs.reduce((s, qi, j) => s + vals[j * GW + k], 0)); } };
       const both = rows.filter(x => x.M.fc.inR || x.M.sp.inR);
       // تفصيل
       const qd = newWS(); const dh = ['الخامة', 'الصنف', 'الموديل', 'الريشيو', 'اللون', 'الكود الموحد', 'الوحدة', ...QH]; dh.forEach((h, i) => cS(qd, 0, i, h)); let r = 1;
       both.slice().sort((p, q) => (p.it.fab || '').localeCompare(q.it.fab || '') || famProduct(p.it).localeCompare(famProduct(q.it)) || String(p.it.u).localeCompare(String(q.it.u))).forEach(x => {
         [x.it.fab || x.it.fabC, famProduct(x.it), x.it.model, x.it.ratio, x.it.color, x.it.u, x.it.unit].forEach((v, i) => cS(qd, r, i, v || ''));
-        writeQ(qd, r, 7, (id, inR) => `${C}!${col(id)}${x.r}*${C}!${col(inR)}${x.r}`, vOf([x])); r++; });
+        writeQ(qd, r, 7, (id, inR, cl, cv) => `${C}!${col(id)}${x.r}*${C}!${col(inR)}${x.r}` + (cl ? `*(${C}!${col(cl)}${x.r}="${cv}")` : ''), vOf([x])); r++; });
       fin(qd, dh.length, r, [16, 26, 26, 10, 10, 16, 8]);
       // ملخص بالصنف
       const PK = {}; both.forEach(x => (PK[x.pkey] || (PK[x.pkey] = {key: x.pkey, fab: x.it.fab || x.it.fabC || '', prod: famProduct(x.it), L: []})).L.push(x));
       const qs2 = newWS(); const sh = ['الخامة', 'الصنف', ...QH, 'مفتاح']; sh.forEach((h, i) => cS(qs2, 0, i, h)); const kc = sh.length - 1; r = 1;
       Object.values(PK).sort((p, q) => p.fab.localeCompare(q.fab) || p.prod.localeCompare(q.prod)).forEach(g => { cS(qs2, r, 0, g.fab); cS(qs2, r, 1, g.prod); cS(qs2, r, kc, g.key); const R1 = r + 1;
-        writeQ(qs2, r, 2, (id, inR) => `SUMIFS(${RG(id)},${RG('pkey')},$${CLx(kc)}${R1},${RG(inR)},1)`, vOf(g.L)); r++; });
+        writeQ(qs2, r, 2, (id, inR, cl, cv) => `SUMIFS(${RG(id)},${RG('pkey')},$${CLx(kc)}${R1},${RG(inR)},1${cl ? `,${RG(cl)},"${cv}"` : ''})`, vOf(g.L)); r++; });
       fin(qs2, sh.length, r); qs2['!cols'][kc] = {hidden: true};
       // بالخامة + إجمالي
       const FK = {}; both.forEach(x => (FK[x.it.fab || x.it.fabC || ''] || (FK[x.it.fab || x.it.fabC || ''] = {fab: x.it.fab || x.it.fabC || '', fabC: x.it.fabC, L: []})).L.push(x));
       const qf = newWS(); const fh = ['الخامة', 'كود الخامة', ...QH]; fh.forEach((h, i) => cS(qf, 0, i, h)); r = 1;
       const FLq = Object.values(FK).map(g => ({...g, v: vOf(g.L)})).sort((p, q) => q.v[q.v.length - 4] - p.v[p.v.length - 4] || q.v.reduce((a, b) => a + b, 0) - p.v.reduce((a, b) => a + b, 0));
-      FLq.forEach(g => { cS(qf, r, 0, g.fab); cS(qf, r, 1, g.fabC || ''); const R1 = r + 1; writeQ(qf, r, 2, (id, inR) => `SUMIFS(${RG(id)},${RG('fab')},$A${R1},${RG(inR)},1)`, g.v); r++; });
-      cS(qf, r, 0, 'الإجمالي'); for (let c = 2; c < fh.length; c++) { let v = 0; for (let r2 = 1; r2 < r; r2++) { const cell = qf[enc(r2, c)]; if (cell) v += +cell.v || 0; } cF(qf, r, c, `SUM(${CLx(c)}2:${CLx(c)}${r})`, v); } r++;
+      FLq.forEach(g => { cS(qf, r, 0, g.fab); cS(qf, r, 1, g.fabC || ''); const R1 = r + 1; writeQ(qf, r, 2, (id, inR, cl, cv) => `SUMIFS(${RG(id)},${RG('fab')},$A${R1},${RG(inR)},1${cl ? `,${RG(cl)},"${cv}"` : ''})`, g.v); r++; });
+      const tr = r; cS(qf, r, 0, 'الإجمالي'); const TV = {}; for (let c = 2; c < fh.length; c++) { let v = 0; for (let r2 = 1; r2 < r; r2++) { const cell = qf[enc(r2, c)]; if (cell) v += +cell.v || 0; } TV[c] = v; cF(qf, r, c, `SUM(${CLx(c)}2:${CLx(c)}${r})`, v); } r++;
+      // تحت الإنتاج اللي هيكمل + المطلوب للتشغيل (زي شيت الطاقات)
+      cS(qf, r, 0, 'زائد: تحت الإنتاج اللي هيكمل في السنة الجديدة (بياخد من طاقة المصانع)'); cS(qf, r + 1, 0, 'المطلوب للتشغيل = المطلوب من مصانعنا + تحت الإنتاج (زي شيت طاقات المصانع)');
+      for (let j = 0; j <= NQ2; j++) for (const k of [5, 8]) { const c = 2 + j * GW + k; const nv = j < NQ2 ? NX[j] : NX.reduce((a, b) => a + b, 0);
+        if (j < NQ2) cS(qf, r, c, nv); else cF(qf, r, c, P.qs.map((qi, jj) => `${CLx(2 + jj * GW + k)}${r + 1}`).join('+'), nv);
+        cF(qf, r + 1, c, `${CLx(c)}${tr + 1}+${CLx(c)}${r + 1}`, TV[c] + nv); }
+      r += 2;
       fin(qf, fh.length, r);
       add('بالربع - بالخامة', qf); add('بالربع - ملخص', qs2); add('بالربع - تفصيل', qd); }
     // مقارنة طلب الداخل مع التاريخي
@@ -3031,6 +3042,8 @@ function liveExport(seg) {
   return wb;
 }
 
+function capNx(P) { const T = today(); const facs = S.set.factories; const QS = P.qs.map(qi => { const a = new Date(Math.max(qStart(qi), T)), b = qEnd(qi); return Object.fromEntries(facs.map(f => [f.id, b >= a ? workDays(f, a, b) : 0])); });
+  const BK = bookedLoad(); const nx = QS.map(() => 0); for (const f of facs) { const o = BK.F[f.id]; let left = o.days; QS.forEach((W, i) => { const t = Math.min(left, W[f.id]); left -= t; nx[i] += o.days ? o.dz * t / o.days : 0; }); } return nx; }
 function liveCap(seg, L, RG) {
   const P = L.P; const T = today(); const facs = S.set.factories; const MD = L.MD;
   const QS = P.qs.map(qi => { const a = new Date(Math.max(qStart(qi), T)), b = qEnd(qi); return {qi, a, b, W: Object.fromEntries(facs.map(f => [f.id, b >= a ? workDays(f, a, b) : 0]))}; });
