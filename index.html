@@ -1319,12 +1319,13 @@ function planItem(it, P) {
   const avail0 = stock + m.up + m.inc - pre + altIn;
   const preShort = Math.max(0, -avail0);
   let avail = Math.max(0, avail0);
-  if (isDiscM(it, 'fc')) { const sF = F.reduce((x, y) => x + y, 0); for (let i = 0; i < F.length; i++) F[i] = sF > 0.0001 ? F[i] * avail / sF : avail / F.length; } // خامات التصفية: التوقع = تصفية المتاح كله، مش أكتر ولا أقل
+  const asMade = (S.set.asMade || []).includes(it.fabC); // منتج جديد: بيعه = إنتاجه (التوقع = المتاح كله)
+  if (isDiscM(it, 'fc') || asMade) { const sF = F.reduce((x, y) => x + y, 0); for (let i = 0; i < F.length; i++) F[i] = sF > 0.0001 ? F[i] * avail / sF : avail / F.length; } // خامات التصفية: التوقع = تصفية المتاح كله، مش أكتر ولا أقل
   const sf = (+S.set.safety || 0) / 100;
   const SH = []; let cum = 0, ordered = 0, first = -1;
   F.forEach((f, i) => { cum += f; const need = cum + sf * f; const sh = Math.max(0, need - avail - ordered); SH.push(sh); ordered += sh; if (sh > 0.0001 && first < 0) first = i; });
   const disc = isDiscM(it, 'fc'); const discHard = isDisc(it);
-  if (disc) { SH.fill(0); first = -1; }
+  if (disc || asMade) { SH.fill(0); first = -1; }
   const totShort = SH.reduce((a, b) => a + b, 0);
   const r = routeOf(it.fabC); const rd = routeDays(r);
   let orderBy = null, late = false, eta = null, ready = null, catches = null;
@@ -1335,7 +1336,7 @@ function planItem(it, P) {
     const arr = parseISO(fabArr(it.fabC).date);
     if (arr) { const whArr = addDays(arr, rd.post); catches = whArr <= ready; eta = whArr; }
   }
-  return {it, disc, discHard, F, stock, up: m.up, inc: m.inc, altIn, pre, preShort: disc ? 0 : preShort, preShortHard: discHard ? 0 : preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
+  return {it, disc, discHard, asMade, F, stock, up: m.up, inc: m.inc, altIn, pre, preShort: disc ? 0 : preShort, preShortHard: discHard ? 0 : preShort, avail: avail0, SH, totShort, first, orderBy, late, eta, ready, catches, route: r};
 }
 function itemsOfSeg(seg) { return Object.values(S.items).filter(it => it.seg !== 'excl' && (seg === 'all' || it.seg === seg)); }
 const GROUPS = {
@@ -1745,7 +1746,7 @@ function reportRows(mode, seg) {
   calcQT(); const P = planParams(); const ys = yearsDesc().slice(0, 3).sort((a, b) => a - b); const sf = (+S.set.safety || 0) / 100;
   const out = [];
   for (const it of itemsOfSeg(seg)) {
-    const base = planItem(it, P); const D = mode !== 'sp' && base.disc ? base.F.slice() : demandFor(it, P, mode); const dem = D.reduce((a, b) => a + b, 0);
+    const base = planItem(it, P); const D = mode !== 'sp' && (base.disc || base.asMade) ? base.F.slice() : demandFor(it, P, mode); const dem = D.reduce((a, b) => a + b, 0);
     const sales = ys.map(y => { const x = S.sales[y].items[it.u]; return x ? x.q.reduce((a, b) => a + b, 0) : 0; });
     // المبيعات لكل قناة، ونصيب كل قناة من الطلب = مبيعاتها بنفس الأوزان (أحدث سنة أكبر وزن)
     const CH = chList(); const chS = ys.map(y => { const x = S.sales[y].items[it.u]; return CH.map(c => x && x.ch && x.ch[c] ? x.ch[c].reduce((a, b) => a + b, 0) : (c === 'الداخل' && x && !x.ch ? x.q.reduce((a, b) => a + b, 0) : 0)); });
@@ -1753,7 +1754,7 @@ function reportRows(mode, seg) {
     const shT = share.reduce((a, b) => a + b, 0);
     const avail = Math.max(0, base.avail); if (!dem && !avail && !sales.some(Boolean)) continue;
     const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
-    SH[0] += mode === 'sp' ? base.preShortHard : base.preShort; if (mode === 'sp' ? base.discHard : base.disc) SH.fill(0); // خامات التصفية: مفيش إنتاج
+    SH[0] += mode === 'sp' ? base.preShortHard : base.preShort; if (mode === 'sp' ? base.discHard : base.disc || base.asMade) SH.fill(0); // خامات التصفية: مفيش إنتاج
     out.push({it, sales, chS, demCh: CH.map((c, ci) => mode === 'sp' ? (ci === 0 ? dem : 0) : dem * (shT ? share[ci] / shT : ci === 0 ? 1 : 0)), /* خطة المبيعات طلب الداخل بس */ dem, avail, cover: Math.min(avail, dem), excess: Math.max(0, avail - dem), req: SH.reduce((a, b) => a + b, 0), SH, D,
       stock: base.stock, stPre: Math.min(Math.max(0, base.stock), base.pre), stCover: Math.min(Math.max(0, base.stock - base.pre), dem), stExcess: Math.max(0, base.stock - base.pre - dem), done: base.inc, up: base.up, alt: base.altIn, pre: Math.min(base.pre, base.stock + base.inc + base.up + base.altIn), raw: 0, fin: 0});
   }
@@ -2266,12 +2267,13 @@ function renderDisc() {
   const DF = S.set.discFc || [];
   el.innerHTML = '<h3>تصفية في كل حاجة (مفيش إنتاج خالص)</h3><div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-disc="${f}" ${D.includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>'
     + '<h3>تصفية في التوقع بس</h3><p class="muted">التوقع مش هيطلع عليها إنتاج، بس لو خطة المبيعات طلبتها، نسخة المبيعات بتحسب إنتاجها.</p><div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-discfc="${f}" ${DF.includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>'
+    + '<h3>منتج جديد: بيعه = إنتاجه</h3><p class="muted">مالوش تاريخ بيع، فالتوقع = كل المتاح منه (مخزون + تام + تحت التشغيل)، ومفيش إنتاج زيادة.</p><div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-asmade="${f}" ${(S.set.asMade || []).includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>'
     + `<h3>لون معين بس من خامة</h3><div class="row">${part.map(x => { const [f, c] = x.split(':'); return `<span class="tag b">${esc(S.set.tree.fabric[f] || f)} — ${esc(c)} <button class="x-btn" data-undisc="${esc(x)}" aria-label="شيل">✕</button></span>`; }).join(' ') || '<span class="muted">مفيش</span>'}</div>
     <div class="row"><select id="discF">${fabs.map(f => `<option value="${f}">${f} ${esc(S.set.tree.fabric[f] || '')}</option>`).join('')}</select><select id="discC">${colors.map(c => `<option>${esc(c)}</option>`).join('')}</select><button class="s sm" id="discAdd">+ ضيف</button></div>`;
   $('#discAdd').onclick = () => { const x = $('#discF').value + ':' + $('#discC').value; const D2 = new Set(S.set.discontinued || []); D2.add(x); S.set.discontinued = [...D2].sort(); save(); renderDisc(); renderAll(); };
   el.querySelectorAll('[data-undisc]').forEach(b => b.onclick = () => { S.set.discontinued = (S.set.discontinued || []).filter(x => x !== b.dataset.undisc); save(); renderDisc(); renderAll(); });
 }
-$('#sDisc') && $('#sDisc').addEventListener('change', e => { if (e.target.dataset.discfc) { const D2 = new Set(S.set.discFc || []); e.target.checked ? D2.add(e.target.dataset.discfc) : D2.delete(e.target.dataset.discfc); S.set.discFc = [...D2].sort(); save(); renderAll(); return; } const f = e.target.dataset.disc; if (!f) return; const D = new Set(S.set.discontinued || []); e.target.checked ? D.add(f) : D.delete(f); S.set.discontinued = [...D].sort(); save(); });
+$('#sDisc') && $('#sDisc').addEventListener('change', e => { if (e.target.dataset.asmade) { const A = new Set(S.set.asMade || []); e.target.checked ? A.add(e.target.dataset.asmade) : A.delete(e.target.dataset.asmade); S.set.asMade = [...A].sort(); save(); renderAll(); return; } if (e.target.dataset.discfc) { const D2 = new Set(S.set.discFc || []); e.target.checked ? D2.add(e.target.dataset.discfc) : D2.delete(e.target.dataset.discfc); S.set.discFc = [...D2].sort(); save(); renderAll(); return; } const f = e.target.dataset.disc; if (!f) return; const D = new Set(S.set.discontinued || []); e.target.checked ? D.add(f) : D.delete(f); S.set.discontinued = [...D].sort(); save(); });
 function renderFamRules() {
   calcFamVar(); const R = S.set.famRules || (S.set.famRules = {});
   const fabs = Object.keys(FAMVAR).filter(f => /^\d\d$/.test(f)).sort();
@@ -2376,6 +2378,7 @@ function migrate() {
     for (const c of st.caps || []) if (['32', '34', '64'].includes(c.fab) && !c.note) c.note = 'وممكن في الهند';
     st.mig1210 = 1; st.mig1210d = 0;
   }
+  if (!st.mig1210e) { (st.fabW ||= {})['67'] ||= [0, 0, 0]; st.fabW['81'] ||= [0, 0, 0]; st.discFc = (st.discFc || []).filter(f => f !== '67' && f !== '81'); st.asMade = [...new Set([...(st.asMade || []), '44'])]; st.mig1210e = 1; } // 10/12: موروكو ومودال تويل مستمرين، وريفال بيعه = إنتاجه
   if (!st.mig1210d && S.items && Object.keys(S.items).length) { const B = st.fabW || {}; st.discFc = [...new Set([...Object.keys(st.tree.fabric), ...Object.values(S.items).map(i => i.fabC)].filter(f => /^\d\d$/.test(f) && !(f in B)))].sort(); st.mig1210d = 1; }
   if (!st.mig1209b) { if (!st.mig1210d) st.discFc = [...new Set([...(st.discFc || []), '68','26','69','73','70','61','35','75','76','37','30','28','27','05','03','43','10','71','14','24','65','15','63','38','60','31','17','19','20','18','21','44','62','40','25','80'])].sort(); st.mig1209b = 1; } // قائمة إسلام 9/12: تصفية في التوقع
   if (!st.mig1209 && S.items && Object.keys(S.items).length) { // قرار 9/12/2026: لمعة سادة ورويال أبيض تصفية، ومودال تويل و ORIGINAL MORCCO جاهز من الهند
