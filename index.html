@@ -1299,7 +1299,7 @@ function twinKeys(key) {
   return out;
 }
 const isDisc = it => { const D = S.set.discontinued || []; return D.includes(it.fabC) || D.includes(it.fabC + ':' + it.color); }; // خامة كلها، أو خامة:لون
-const isDiscFc = it => { const D = S.set.discFc || []; return D.includes(it.fabC) || D.includes(it.fabC + ':' + it.color); }; // تصفية في التوقع بس: لو خطة المبيعات طلبتها تتصنع
+const isDiscFc = it => { const D = S.set.discFc || []; return D.includes(it.fabC) || D.includes(it.fabC + ':' + it.color) || D.includes(it.fabC + '|' + it.brandC); }; // أو خامة|ماركة (زي الكتان اورانج) // تصفية في التوقع بس: لو خطة المبيعات طلبتها تتصنع
 const isDiscM = (it, mode) => isDisc(it) || (mode !== 'sp' && isDiscFc(it));
 function planItem(it, P) {
   const seg = it.seg; const qs = P.qs;
@@ -2274,7 +2274,11 @@ function renderDisc() {
     + '<h3>تصفية في التوقع بس</h3><p class="muted">التوقع مش هيطلع عليها إنتاج، بس لو خطة المبيعات طلبتها، نسخة المبيعات بتحسب إنتاجها.</p><div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-discfc="${f}" ${DF.includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>'
     + '<h3>منتج جديد: بيعه = إنتاجه</h3><p class="muted">مالوش تاريخ بيع، فالتوقع = كل المتاح منه (مخزون + تام + تحت التشغيل)، ومفيش إنتاج زيادة.</p><div class="chk">' + fabs.map(f => `<label><input type="checkbox" data-asmade="${f}" ${(S.set.asMade || []).includes(f) ? 'checked' : ''}> ${f} ${esc(S.set.tree.fabric[f] || '')}</label>`).join('') + '</div>'
     + `<h3>لون معين بس من خامة</h3><div class="row">${part.map(x => { const [f, c] = x.split(':'); return `<span class="tag b">${esc(S.set.tree.fabric[f] || f)} — ${esc(c)} <button class="x-btn" data-undisc="${esc(x)}" aria-label="شيل">✕</button></span>`; }).join(' ') || '<span class="muted">مفيش</span>'}</div>
-    <div class="row"><select id="discF">${fabs.map(f => `<option value="${f}">${f} ${esc(S.set.tree.fabric[f] || '')}</option>`).join('')}</select><select id="discC">${colors.map(c => `<option>${esc(c)}</option>`).join('')}</select><button class="s sm" id="discAdd">+ ضيف</button></div>`;
+    <div class="row"><select id="discF">${fabs.map(f => `<option value="${f}">${f} ${esc(S.set.tree.fabric[f] || '')}</option>`).join('')}</select><select id="discC">${colors.map(c => `<option>${esc(c)}</option>`).join('')}</select><button class="s sm" id="discAdd">+ ضيف</button></div>`
+    + `<h3>ماركة معينة من خامة (تصفية في التوقع)</h3><p class="muted">زي الكتان اورانج: بيعها القديم مش هيطلّع توقع، والمتاح منها بيتصفى.</p><div class="row">${DF.filter(x => x.includes('|')).map(x => { const [f, b] = x.split('|'); return `<span class="tag b">${esc(S.set.tree.fabric[f] || f)} — ${esc(S.set.tree.brand[b] || b)} <button class="x-btn" data-undiscb="${esc(x)}" aria-label="شيل">✕</button></span>`; }).join(' ') || '<span class="muted">مفيش</span>'}</div>
+    <div class="row"><select id="discBF">${fabs.map(f => `<option value="${f}">${f} ${esc(S.set.tree.fabric[f] || '')}</option>`).join('')}</select><select id="discBB">${Object.entries(S.set.tree.brand).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select><button class="s sm" id="discBAdd">+ ضيف</button></div>`;
+  $('#discBAdd').onclick = () => { const D2 = new Set(S.set.discFc || []); D2.add($('#discBF').value + '|' + $('#discBB').value); S.set.discFc = [...D2].sort(); save(); renderDisc(); renderAll(); };
+  el.querySelectorAll('[data-undiscb]').forEach(b => b.onclick = () => { S.set.discFc = (S.set.discFc || []).filter(x => x !== b.dataset.undiscb); save(); renderDisc(); renderAll(); });
   $('#discAdd').onclick = () => { const x = $('#discF').value + ':' + $('#discC').value; const D2 = new Set(S.set.discontinued || []); D2.add(x); S.set.discontinued = [...D2].sort(); save(); renderDisc(); renderAll(); };
   el.querySelectorAll('[data-undisc]').forEach(b => b.onclick = () => { S.set.discontinued = (S.set.discontinued || []).filter(x => x !== b.dataset.undisc); save(); renderDisc(); renderAll(); });
 }
@@ -2383,8 +2387,9 @@ function migrate() {
     for (const c of st.caps || []) if (['32', '34', '64'].includes(c.fab) && !c.note) c.note = 'وممكن في الهند';
     st.mig1210 = 1; st.mig1210d = 0;
   }
+  if (!st.mig1210f) { st.discFc = [...new Set([...(st.discFc || []), '04|7'])].sort(); st.mig1210f = 1; } // 10/12: الكتان الراقي ماركة اكاف اورانج تصفية
   if (!st.mig1210e) { (st.fabW ||= {})['67'] ||= [0, 0, 0]; st.fabW['81'] ||= [0, 0, 0]; st.discFc = (st.discFc || []).filter(f => f !== '67' && f !== '81'); st.asMade = [...new Set([...(st.asMade || []), '44'])]; st.mig1210e = 1; } // 10/12: موروكو ومودال تويل مستمرين، وريفال بيعه = إنتاجه
-  if (!st.mig1210d && S.items && Object.keys(S.items).length) { const B = st.fabW || {}; st.discFc = [...new Set([...Object.keys(st.tree.fabric), ...Object.values(S.items).map(i => i.fabC)].filter(f => /^\d\d$/.test(f) && !(f in B)))].sort(); st.mig1210d = 1; }
+  if (!st.mig1210d && S.items && Object.keys(S.items).length) { const B = st.fabW || {}; st.discFc = [...new Set([...Object.keys(st.tree.fabric), ...Object.values(S.items).map(i => i.fabC)].filter(f => /^\d\d$/.test(f) && !(f in B))), ...(st.discFc || []).filter(x => /[:|]/.test(x))].sort(); st.mig1210d = 1; }
   if (!st.mig1209b) { if (!st.mig1210d) st.discFc = [...new Set([...(st.discFc || []), '68','26','69','73','70','61','35','75','76','37','30','28','27','05','03','43','10','71','14','24','65','15','63','38','60','31','17','19','20','18','21','44','62','40','25','80'])].sort(); st.mig1209b = 1; } // قائمة إسلام 9/12: تصفية في التوقع
   if (!st.mig1209 && S.items && Object.keys(S.items).length) { // قرار 9/12/2026: لمعة سادة ورويال أبيض تصفية، ومودال تويل و ORIGINAL MORCCO جاهز من الهند
     const Dd = new Set(st.discontinued || []); Dd.add('61'); Dd.add('37:ابيض'); st.discontinued = [...Dd].sort();
