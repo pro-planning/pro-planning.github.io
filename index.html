@@ -507,6 +507,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       <label class="f">الخامات البديلة (لمعة 06 ↔ ميتلك 09)<select id="sAlt"><option value="1">فائض البديل يغطي العجز</option><option value="0">كل خامة لوحدها</option></select></label>
       <label class="f">خصم استهلاك الفترة لحد بداية الخطة<select id="sPre"><option value="1">أيوه</option><option value="0">لأ</option></select></label>
     </div>
+    <h3>أوزان السنين لكل خامة أساسية (%)</h3>
+    <p class="muted">الخامة اللي هنا بتتحسب بأوزانها هي بدل الأوزان العامة (السنة الأحدث = 2026). الخانة الفاضية أو صفر = السنة دي ما بتدخلش. الخامة اللي مالهاش أوزان (منتج جديد) بتاخد الأوزان العامة. الجدول ده بيترفع من ملف الاستهلاك.</p>
+    <div id="sFabW"></div>
+    <div class="row"><select id="fwAdd"></select><button class="s sm" id="fwAddBtn">+ ضيف خامة</button><button class="s sm" id="fwDisc">اللي مش في الجدول = تصفية في التوقع</button></div>
     <h3>نسبة نمو لكل قسم (%)</h3>
     <div class="row" id="sGrowth"></div>
     <p class="muted">السنة اللي ربعها مالوش أي مبيعات (زي سنة لسه ما خلصتش) بتتشال من حساب الربع ده، والأوزان بتتوزع على الباقي.</p>
@@ -1128,7 +1132,7 @@ $('#supFile').addEventListener('change', async e => {
 });
 let SUPSIG = '', SUP = {}, FABIN = {}, SUPUN = [], SUPROWS = [];
 function calcSupply() {
-  const sig = S.supply ? S.supply.at + '|' + HSIG + '|' + DATAVER + '|' + (S.set.season || '') : '';
+  const sig = S.supply ? S.supply.at + '|' + HSIG + '|' + DATAVER + '|' + (S.set.season || '') + '|' + JSON.stringify([S.set.weights, S.set.fabW || {}, S.set.supAlias || '']) : '';
   if (sig === SUPSIG) return; SUPSIG = sig; SUP = {}; FABIN = {}; SUPUN = []; SUPROWS = [];
   if (!S.supply) return;
   const cur = qIdx(today()); const qs = [1, 2, 3, 4].map(i => cur + i);
@@ -1144,7 +1148,7 @@ function calcSupply() {
         if (w.length) { res.how = '⚠ بالكود — ' + w.join('، '); res.warn = 1; } }
       SUPROWS.push(res); continue; }
     const detailed = r.sl || r.ra || r.wd || r.emb || r.pre;
-    const fabC = fabCodeByName(r.fab);
+    const fabC = r.kind === 'raw' ? supFab(r) : fabCodeByName(r.fab);
     if (r.kind === 'raw' && !detailed) {
       if (!fabC) { res.how = 'خامة مش معروفة في الشجرة'; SUPUN.push(res); SUPROWS.push(res); continue; }
       const x = FABIN[fabC] || (FABIN[fabC] = {qty: 0, rows: []}); x.qty += r.qty; x.rows.push(r); res.how = 'خام للخامة ' + fabC; res.n = 1; SUPROWS.push(res); continue;
@@ -1187,7 +1191,7 @@ function supEgy(i, r) { const v = (S.set.supAlloc || {})[S.supply.at + '#' + i];
 function fabricLots() { // الخام الجاي مقسوم على المصانع
   const L = {}; if (!S.supply) return L; const T = today();
   S.supply.rows.forEach((r, i) => {
-    if (r.kind !== 'raw') return; const fabC = fabCodeByName(r.fab); if (!fabC) return;
+    if (r.kind !== 'raw') return; const fabC = supFab(r); if (!fabC) return;
     const d = parseISO(r.date) || T; const egy = supEgy(i, r); const rest = r.qty - egy; const f0 = facOfText(r.fac) || (routeOf(fabC).factory || 'ryd');
     const push = (fid, q) => { if (q > 0.0001) (L[fabC] || (L[fabC] = [])).push({fabC, fid, date: d < T ? T : d, qty: q, left: q, row: i}); };
     push('egy', egy); push(f0 === 'egy' ? 'ryd' : f0, rest);
@@ -1206,7 +1210,7 @@ function renderSupInfo() {
   const el = $('#supInfo'); if (!el) return; calcSupply();
   if (!S.supply) { el.innerHTML = '<p class="muted">لسه ما اترفعش.</p>'; return; }
   const by = k => S.supply.rows.filter(r => r.kind === k).reduce((a, r) => a + r.qty, 0);
-  const WN = SUPROWS.filter(x => x.warn); el.innerHTML = (WN.length ? `<div class="msg err"><b>${WN.length} سطر الكود بتاعهم مش ماشي مع التفصيل المكتوب</b> (مطرز/عادي أو الكم أو الريشيو). الحساب ماشي على الكود، فراجعهم في عمود "اتحسب إزاي" وصلّح الكود في الملف.</div>` : '') + `<div class="msg ${SUPUN.length ? 'inf' : 'ok'}">ملف <b>${esc(S.supply.file)}</b>: ${S.supply.rows.length} سطر — خام في الطريق ${fmt(by('raw'))} درزن، تحت الإنتاج ${fmt(by('prod'))}، منتج تام في المصنع ${fmt(by('done'))}.${SUPUN.length ? ` <b>${SUPUN.length} سطر ما اتربطش</b> (تحت).` : ' كل السطور اتربطت.'}</div>` +
+  const WN = SUPROWS.filter(x => x.warn); el.innerHTML = (WN.length ? `<div class="msg err"><b>${WN.length} سطر الكود بتاعهم مش ماشي مع التفصيل المكتوب</b> (مطرز/عادي أو الكم أو الريشيو). الحساب ماشي على الكود، فراجعهم في عمود "اتحسب إزاي" وصلّح الكود في الملف.</div>` : '') + `<div class="msg ${SUPUN.length ? 'inf' : 'ok'}">ملف <b>${esc(S.supply.file)}</b>: ${S.supply.rows.length} سطر — خام (في الطريق + بالمستودع) ${fmt(by('raw'))} درزن، تحت الإنتاج ${fmt(by('prod'))}، منتج تام في المصنع ${fmt(by('done'))}.${SUPUN.length ? ` <b>${SUPUN.length} سطر ما اتربطش</b> (تحت).` : ' كل السطور اتربطت.'}</div>` +
     tableHTML(['الحالة', 'المصنع', 'منها لمصر', 'الخامة', 'الكود', 'التفصيل', 'الكمية', 'تاريخ الوصول', 'اتحسب إزاي'], SUPROWS.map(({r, how}) => { const i = S.supply.rows.indexOf(r); return `<tr><td>${esc(r.st)}</td><td>${esc(r.fac) || '<span class="tag o">مش محدد</span>'}</td><td>${r.kind === 'raw' ? `<input type="number" step="any" min="0" max="${r.qty}" data-alloc="${i}" value="${r3(supEgy(i, r))}">` : ''}</td><td>${esc(r.fab)}</td><td class="code">${esc(r.code || r.pre)}</td><td>${esc([r.sl, r.ra, r.wd === 'NOR' ? 'عرض عادي' : r.wd ? 'عرض ' + r.wd : '', r.emb].filter(Boolean).join(' '))}</td><td class="n">${fmt(r.qty)}</td><td>${r.date ? dmy(parseISO(r.date)) : '-'}</td><td>${/مش معروفة|مالقيتش/.test(how) ? `<span class="tag r">${esc(how)}</span>` : /جديد/.test(how) ? `<span class="tag o">${esc(how)}</span>` : esc(how)}</td></tr>`; })) + '<p class="muted">"منها لمصر" للخام في الطريق: كام درزن من الشحنة دي هيتصنعوا في مصر، والباقي في الرياض. الجدولة بتصنّع كل جزء في مصنعه وبتاريخ وصوله.</p>';
 }
 
@@ -1239,8 +1243,9 @@ function calcH() {
 }
 const useHijri = () => S.set.season !== 'greg' && HAS_H && HT;
 function hmOK(k) { const e = HT && HT[k]; return !!(e && COV && HTOT[k] > 0 && e.start >= addDays(COV.min, -3) && e.end <= addDays(COV.max, 3)); }
+function WOf(key) { const it = S.items[key]; const fw = it && it.fabC && (S.set.fabW || {})[it.fabC]; return fw && fw.some(x => x > 0) ? fw : S.set.weights; } // أوزان الخامة (الأحدث الأول) ولو مالهاش يبقى العام
 function forecastHM(key, y, m) { // متوسط مرجّح لنفس الشهر الهجري في السنين الهجري اللي فاتت
-  const W = S.set.weights; let sw = 0, sv = 0, k = 0; const t = HI[key] || {};
+  const W = WOf(key); let sw = 0, sv = 0, k = 0; const t = HI[key] || {};
   for (let yy = y - 1; yy >= y - 8 && k < W.length; yy--) { const hk = yy + '-' + String(m).padStart(2, '0'); if (!hmOK(hk)) continue; sv += W[k] * (t[hk] || 0); sw += W[k]; k++; }
   return sw ? sv / sw : 0;
 }
@@ -1249,7 +1254,7 @@ function periodHM(a, b) { const ck = +a + '|' + +b; let v = PFC.get(ck); if (v) 
 function forecastPeriod(key, a, b, seg) { let s = 0; for (const p of periodHM(a, b)) s += p.frac * forecastHM(key, p.y, p.m); return Math.max(0, s * (1 + (S.set.growth[seg] || 0) / 100)); }
 function forecast(key, qi, seg) {
   if (useHijri() && HI[key]) return forecastPeriod(key, qStart(qi), qEnd(qi), seg);
-  const y = Math.floor(qi / 4), q = qi % 4, W = S.set.weights;
+  const y = Math.floor(qi / 4), q = qi % 4, W = WOf(key);
   let sw = 0, sv = 0, k = 0;
   for (const yr of yearsDesc()) {
     if (yr >= y || k >= W.length) continue;
@@ -1568,7 +1573,7 @@ function famKey(it) {
 
 function forecastMonth(key, y, m, seg) { // m: 1..12
   if (useHijri() && HI[key]) return forecastPeriod(key, new Date(y, m - 1, 1), new Date(y, m, 0), seg);
-  const qi = y * 4 + Math.ceil(m / 3) - 1; const W = S.set.weights; let sw = 0, sv = 0, k = 0;
+  const qi = y * 4 + Math.ceil(m / 3) - 1; const W = WOf(key); let sw = 0, sv = 0, k = 0;
   for (const yr of yearsDesc()) {
     if (yr >= y || k >= W.length) continue; if (!QT[yr] || !QT[yr][Math.ceil(m / 3) - 1]) continue;
     const it = S.sales[yr].items[key]; let v = 0;
@@ -1744,7 +1749,7 @@ function reportRows(mode, seg) {
     const sales = ys.map(y => { const x = S.sales[y].items[it.u]; return x ? x.q.reduce((a, b) => a + b, 0) : 0; });
     // المبيعات لكل قناة، ونصيب كل قناة من الطلب = مبيعاتها بنفس الأوزان (أحدث سنة أكبر وزن)
     const CH = chList(); const chS = ys.map(y => { const x = S.sales[y].items[it.u]; return CH.map(c => x && x.ch && x.ch[c] ? x.ch[c].reduce((a, b) => a + b, 0) : (c === 'الداخل' && x && !x.ch ? x.q.reduce((a, b) => a + b, 0) : 0)); });
-    const WS = S.set.weights || [50, 30, 20]; const share = CH.map((c, ci) => Math.max(0, ys.slice().reverse().reduce((s, y, k) => s + (WS[k] || 0) * chS[ys.length - 1 - k][ci], 0)));
+    const WS = WOf(it.u) || [50, 30, 20]; const share = CH.map((c, ci) => Math.max(0, ys.slice().reverse().reduce((s, y, k) => s + (WS[k] || 0) * chS[ys.length - 1 - k][ci], 0)));
     const shT = share.reduce((a, b) => a + b, 0);
     const avail = Math.max(0, base.avail); if (!dem && !avail && !sales.some(Boolean)) continue;
     const SH = []; let cum = 0, ord = 0; D.forEach(d => { cum += d; const sh = Math.max(0, cum + sf * d - avail - ord); SH.push(sh); ord += sh; });
@@ -1759,9 +1764,15 @@ function reportRows(mode, seg) {
   // إنتاج المصانع (تام + تحت التشغيل) بيتصنع على المطلوب، فكله بيلبي الطلب؛ الفائض بس من مخزون المستودعات
   for (const r of out) { r.excess = Math.max(0, Math.min(r.avail, r.stExcess)); r.cover = r.avail - r.excess; r.facPre = -Math.max(0, r.pre - r.stPre); }
   // الخام المثبت (في الطريق) بيتوزع على أصناف خامته حسب المطلوب للإنتاج في كل صنف، ومن غير ما يزيد عنه
-  calcSupply(); const byF = {};
+  calcSupply(); const byF = {}, LEFT = {};
+  const giveRaw = (rs, c, q) => { const el = rs.filter(r => !c || normAr(r.it.color || '') === c); const t = el.reduce((s, r) => s + Math.max(0, r.req - r.raw), 0); if (!t || !(q > 0)) return 0; const use = Math.min(q, t); el.forEach(r => r.raw += use * Math.max(0, r.req - r.raw) / t); return use; };
   for (const r of out) if (r.it.fabC && r.req > 0.0001) (byF[r.it.fabC] || (byF[r.it.fabC] = [])).push(r);
-  for (const [f, rs] of Object.entries(byF)) { const q = (FABIN[f] || {}).qty || 0; if (!q) continue; const t = rs.reduce((s, r) => s + r.req, 0); const use = Math.min(q, t); rs.forEach(r => r.raw = use * r.req / t); }
+  for (const [f, rs] of Object.entries(byF)) { const x = FABIN[f]; if (!x || !x.qty) continue; rs.forEach(r => r.raw = 0);
+    // الخام اللي لونه مكتوب (ابيض/اسود/ملون…) بيروح لأصناف اللون ده بس، واللي من غير لون لأي صنف
+    const byC = {}; for (const rr of x.rows) { const c = normAr(rr.color || ''); byC[c] = (byC[c] || 0) + rr.qty; }
+    LEFT[f] = byC; for (const c of Object.keys(byC).sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1))) byC[c] -= giveRaw(rs, c, byC[c]); }
+  // خام اللمعة والميتلك بيبدّلوا بعض: الباقي من خام خامة بيغطي نفس اللون في التانية
+  if (S.set.useAlt !== false) for (const [a, b] of [['09', '06'], ['06', '09']]) { const L = LEFT[a], rs = byF[b]; if (!L || !rs) continue; for (const c of Object.keys(L)) if (L[c] > 0.0001) L[c] -= giveRaw(rs, c, L[c]); }
   out.forEach(r => r.fin = Math.max(0, r.req - r.raw));
   return {P, ys, rows: out};
 }
@@ -2234,6 +2245,19 @@ $('#capExport').onclick = () => {
   for (const [n, a] of [['الملخص', a1], ['حسب المنتج', a2]]) { const ws = XLSX.utils.aoa_to_sheet(a); ws['!views'] = [{RTL: true}]; XLSX.utils.book_append_sheet(wb, ws, n); }
   XLSX.writeFile(wb, `طاقات المصانع - ${SEGN[segState.cap]}.xlsx`);
 };
+const FWY = ['2026', '2025', '2024'];
+const knownFabs = () => [...new Set([...Object.keys(S.set.tree.fabric), ...Object.values(S.items).map(i => i.fabC)].filter(f => /^\d\d$/.test(f)))].sort();
+function fabsToDiscFc() { const B = S.set.fabW || {}; return knownFabs().filter(f => !(f in B)); }
+function renderFabW() {
+  const el = $('#sFabW'); if (!el) return; const B = S.set.fabW || (S.set.fabW = {});
+  const ks = Object.keys(B).sort();
+  el.innerHTML = ks.length ? tableHTML(['الخامة', ...FWY.slice().reverse(), 'المجموع', ''], ks.map(f => { const w = B[f] || []; const t = w.reduce((a, b) => a + (+b || 0), 0); return `<tr><td>${f} ${esc(S.set.tree.fabric[f] || '')}</td>${[2, 1, 0].map(i => `<td><input type="number" step="any" min="0" style="width:70px" data-fw="${f}" data-i="${i}" value="${w[i] || ''}"></td>`).join('')}<td class="n">${t ? fmt(t) + '%' : '<span class="muted">العام (' + S.set.weights.join('/') + ')</span>'}</td><td><button class="d sm" data-fwdel="${f}">×</button></td></tr>`; })) : '<p class="muted">مفيش — كل الخامات بالأوزان العامة.</p>';
+  $('#fwAdd').innerHTML = knownFabs().filter(f => !(f in B)).map(f => `<option value="${f}">${f} ${esc(S.set.tree.fabric[f] || '')}</option>`).join('');
+}
+$('#sFabW').addEventListener('change', e => { const t = e.target; if (t.dataset.fw == null) return; const w = (S.set.fabW[t.dataset.fw] ||= [0, 0, 0]); w[+t.dataset.i] = num(t.value); save(); renderFabW(); renderAll(); });
+$('#sFabW').addEventListener('click', e => { const f = e.target.dataset.fwdel; if (!f) return; delete S.set.fabW[f]; save(); renderFabW(); renderAll(); });
+$('#fwAddBtn').onclick = () => { const f = $('#fwAdd').value; if (!f) return; (S.set.fabW ||= {})[f] = [0, 0, 0]; save(); renderFabW(); };
+$('#fwDisc').onclick = () => { const L = fabsToDiscFc(); if (!confirm(`هيتعلّم ${L.length} خامة "تصفية في التوقع" (كل اللي مش في جدول الأوزان). أكمل؟`)) return; S.set.discFc = L; save(); renderDisc(); renderAll(); };
 function renderDisc() {
   const el = $('#sDisc'); if (!el) return; const D = S.set.discontinued || [];
   const fabs = [...new Set(Object.values(S.items).map(i => i.fabC).filter(f => /^\d\d$/.test(f)))].sort();
@@ -2263,7 +2287,7 @@ function renderSettings() {
   $('#sWeights').value = s.weights.join(','); $('#sSafety').value = s.safety; $('#sBuffer').value = s.buffer; $('#sPre').value = String(s.pre); $('#sAlt').value = s.useAlt === false ? '0' : '1'; $('#sSeason').value = s.season || 'hijri';
   $('#sGrowth').innerHTML = SEGS.filter(x => x[0] !== 'all').map(([k, l]) => `<label class="f">${l}<input type="number" step="any" data-g="${k}" value="${s.growth[k] ?? 0}"></label>`).join('');
   renderRoutes();
-  renderCons(); renderCaps(); renderFamRules(); renderDisc();
+  renderCons(); renderCaps(); renderFamRules(); renderDisc(); renderFabW();
   $('#sChannels').value = s.channels; $('#sExclWords').value = s.exclWords; $('#sExclPref').value = s.exclPref; $('#sSkipWh').value = s.skipWh;
   $('#sTree').value = JSON.stringify(s.tree, null, 1);
 }
@@ -2304,12 +2328,21 @@ $('#consFile').addEventListener('change', async e => {
   const wb = await readBook(f); const rows = sheetRows(wb, wb.SheetNames[0]);
   let hr = 0; for (let r = 0; r < Math.min(rows.length, 25); r++) if ((rows[r] || []).some(c => typeof c === 'string' && /خام|استهلاك/.test(c))) { hr = r; break; }
   const H = (rows[hr] || []).map(x => String(x ?? '').trim());
-  const fi = guessCol(H, [/كود\s*الخام/, /^الكود$/, /الخام/]), mi = guessCol(H, [/كود\s*الموديل/, /الموديل/]), yi = guessCol(H, [/استهلاك|ياردة|يارده/]);
-  if (fi < 0 || yi < 0) { alert('الملف لازم يبقى فيه عمود خامة وعمود استهلاك. ابعتهولي في المحادثة لو شكله مختلف وأنا أظبط القراءة.'); return; }
-  const byName = (map, v) => { const s = String(v ?? '').trim(); if (!s) return '*'; if (/^\d+$/.test(s)) return s.padStart(2, '0'); if (s === '*') return '*'; const k = Object.keys(map).find(k => map[k].trim() === s); return k || s; };
-  let n = 0;
-  for (let r = hr + 1; r < rows.length; r++) { const row = rows[r] || []; const y = num(row[yi]); if (!y) continue; S.set.cons.push({fab: byName(S.set.tree.fabric, row[fi]), model: mi >= 0 ? byName(S.set.tree.model, row[mi]) : '*', y}); n++; }
-  e.target.value = ''; renderCons(); alert(`اتضاف ${n} سطر استهلاك. اضغط "حفظ الإعدادات".`);
+  const fi = guessCol(H, [/كود\s*الخام/, /^الكود$/]), ni = guessCol(H, [/^الخام[ةه]$/, /اسم\s*الخام/]), mi = guessCol(H, [/كود\s*الموديل/, /الموديل/]), yi = guessCol(H, [/استهلاك|ياردة|يارده/]);
+  if ((fi < 0 && ni < 0) || yi < 0) { alert('الملف لازم يبقى فيه عمود خامة وعمود استهلاك. ابعتهولي في المحادثة لو شكله مختلف وأنا أظبط القراءة.'); return; }
+  // أعمدة أوزان السنين: الهيدر فيه سنة (2024/2025/2026)
+  const YC = H.map((h, i) => [+h, i]).filter(([y]) => y >= 2015 && y <= 2100).sort((a, b) => b[0] - a[0]).slice(0, 3);
+  const fabOf = row => { const c = fi >= 0 ? String(row[fi] ?? '').trim() : ''; if (/^\d+$/.test(c)) return c.padStart(2, '0'); return ni >= 0 ? fabCodeByName(row[ni]) : ''; };
+  const modOf = row => { if (mi < 0) return '*'; const s = String(row[mi] ?? '').trim(); if (!s || s === '*') return '*'; if (/^\d+$/.test(s)) return s.padStart(2, '0'); return Object.keys(S.set.tree.model).find(k => S.set.tree.model[k].trim() === s) || s; };
+  let n = 0; const W = {}, bad = [];
+  for (let r = hr + 1; r < rows.length; r++) { const row = rows[r] || []; const fab = fabOf(row); const nm = ni >= 0 ? String(row[ni] ?? '').trim() : '';
+    if (!fab) { if (nm || num(row[yi])) bad.push(nm || ('سطر ' + (r + 1))); continue; }
+    if (YC.length) W[fab] = YC.map(([, i]) => num(row[i]));
+    const y = num(row[yi]); if (!y) continue; const md = modOf(row);
+    S.set.cons = S.set.cons.filter(c => !(c.fab === fab && c.model === md)); S.set.cons.push({fab, model: md, y}); n++; }
+  let extra = '';
+  if (YC.length) { S.set.fabW = W; const L = fabsToDiscFc(); S.set.discFc = L; extra = `\nأوزان السنين اتسجلت لـ ${Object.keys(W).length} خامة، والـ ${L.length} خامة التانيين اتعلّموا "تصفية في التوقع".`; }
+  e.target.value = ''; save(); renderCons(); renderFabW(); renderDisc(); renderAll(); alert(`اتحدّث ${n} سطر استهلاك.${extra}${bad.length ? '\nما عرفتش خامة: ' + bad.join('، ') : ''}`);
 });
 $('#saveSet').onclick = () => {
   const s = S.set;
@@ -2336,7 +2369,15 @@ $('#wipeAll').onclick = () => { if (confirm('مسح كل المبيعات وال
 
 function migrate() {
   const st = S.set, D = defSettings();
-  if (!st.mig1209b) { st.discFc = [...new Set([...(st.discFc || []), '68','26','69','73','70','61','35','75','76','37','30','28','27','05','03','43','10','71','14','24','65','15','63','38','60','31','17','19','20','18','21','44','62','40','25','80'])].sort(); st.mig1209b = 1; } // قائمة إسلام 9/12: تصفية في التوقع
+  if (!st.mig1210) { // ملف استهلاك درازن 10/12/2026: أوزان لكل خامة أساسية (2026/2025/2024) وأي خامة غيرهم تصفية في التوقع
+    st.fabW = {'01': [30, 50, 20], '02': [50, 30, 20], '04': [50, 30, 20], '06': [60, 40, 0], '07': [30, 20, 50], '08': [30, 20, 50], '09': [60, 40, 0], '22': [50, 50, 0], '32': [50, 30, 20], '34': [20, 30, 50], '42': [100, 0, 0], '43': [100, 0, 0], '44': [0, 0, 0], '45': [0, 0, 0], '64': [20, 30, 50], '13': [0, 0, 0], '74': [50, 30, 20]};
+    if (!(st.cons || []).some(c => c.fab === '13')) (st.cons ||= []).push({fab: '13', model: '*', y: 29});
+    if (!/متلك/.test(st.supAlias || '')) st.supAlias = (st.supAlias || '').trim() + '\nمتلك=109\nلمعة=106\nلمعه=106';
+    for (const c of st.caps || []) if (['32', '34', '64'].includes(c.fab) && !c.note) c.note = 'وممكن في الهند';
+    st.mig1210 = 1; st.mig1210d = 0;
+  }
+  if (!st.mig1210d && S.items && Object.keys(S.items).length) { const B = st.fabW || {}; st.discFc = [...new Set([...Object.keys(st.tree.fabric), ...Object.values(S.items).map(i => i.fabC)].filter(f => /^\d\d$/.test(f) && !(f in B)))].sort(); st.mig1210d = 1; }
+  if (!st.mig1209b) { if (!st.mig1210d) st.discFc = [...new Set([...(st.discFc || []), '68','26','69','73','70','61','35','75','76','37','30','28','27','05','03','43','10','71','14','24','65','15','63','38','60','31','17','19','20','18','21','44','62','40','25','80'])].sort(); st.mig1209b = 1; } // قائمة إسلام 9/12: تصفية في التوقع
   if (!st.mig1209 && S.items && Object.keys(S.items).length) { // قرار 9/12/2026: لمعة سادة ورويال أبيض تصفية، ومودال تويل و ORIGINAL MORCCO جاهز من الهند
     const Dd = new Set(st.discontinued || []); Dd.add('61'); Dd.add('37:ابيض'); st.discontinued = [...Dd].sort();
     S.fabPlan = S.fabPlan || {}; for (const f of ['81', '67']) S.fabPlan[f] = Object.assign({}, S.fabPlan[f], {route: 'rdy'});
