@@ -3010,14 +3010,14 @@ function liveExport(seg) {
       fin(qs2, sh.length, r); qs2['!cols'][kc] = {hidden: true};
       // بالخامة + إجمالي
       const FK = {}; both.forEach(x => (FK[x.it.fab || x.it.fabC || ''] || (FK[x.it.fab || x.it.fabC || ''] = {fab: x.it.fab || x.it.fabC || '', fabC: x.it.fabC, L: []})).L.push(x));
-      const qf = newWS(); const fh = ['الخامة', 'كود الخامة', ...QH]; fh.forEach((h, i) => cS(qf, 0, i, h)); r = 1;
+      const qf = newWS(); const fh = ['الخامة', 'كود الخامة', 'المتوفر في المخزون حاليًا (آخر مخزون)', ...QH]; fh.forEach((h, i) => cS(qf, 0, i, h)); r = 1;
       const FLq = Object.values(FK).map(g => ({...g, v: vOf(g.L)})).sort((p, q) => q.v[q.v.length - 4] - p.v[p.v.length - 4] || q.v.reduce((a, b) => a + b, 0) - p.v.reduce((a, b) => a + b, 0));
-      FLq.forEach(g => { cS(qf, r, 0, g.fab); cS(qf, r, 1, g.fabC || ''); const R1 = r + 1; writeQ(qf, r, 2, (id, inR, cl, cv) => `SUMIFS(${RG(id)},${RG('fab')},$A${R1},${RG(inR)},1${cl ? `,${RG(cl)},"${cv}"` : ''})`, g.v); r++; });
+      FLq.forEach(g => { cS(qf, r, 0, g.fab); cS(qf, r, 1, g.fabC || ''); const R1 = r + 1; cF(qf, r, 2, `SUMIFS(${RG('stock')},${RG('fab')},$A${R1})`, rows.filter(x => (x.it.fab || x.it.fabC || '') === g.fab).reduce((a, x) => a + x.stock, 0)); writeQ(qf, r, 3, (id, inR, cl, cv) => `SUMIFS(${RG(id)},${RG('fab')},$A${R1},${RG(inR)},1${cl ? `,${RG(cl)},"${cv}"` : ''})`, g.v); r++; });
       const tr = r; cS(qf, r, 0, 'الإجمالي'); const TV = {}; for (let c = 2; c < fh.length; c++) { let v = 0; for (let r2 = 1; r2 < r; r2++) { const cell = qf[enc(r2, c)]; if (cell) v += +cell.v || 0; } TV[c] = v; cF(qf, r, c, `SUM(${CLx(c)}2:${CLx(c)}${r})`, v); } r++;
       // تحت الإنتاج اللي هيكمل + المطلوب للتشغيل (زي شيت الطاقات)
       cS(qf, r, 0, 'زائد: تحت الإنتاج اللي هيكمل في السنة الجديدة (بياخد من طاقة المصانع)'); cS(qf, r + 1, 0, 'المطلوب للتشغيل = المطلوب من مصانعنا + تحت الإنتاج (زي شيت طاقات المصانع)');
-      for (let j = 0; j <= NQ2; j++) for (const k of [5, 8]) { const c = 2 + j * GW + k; const nv = j < NQ2 ? NX[j] : NX.reduce((a, b) => a + b, 0);
-        if (j < NQ2) cS(qf, r, c, nv); else cF(qf, r, c, P.qs.map((qi, jj) => `${CLx(2 + jj * GW + k)}${r + 1}`).join('+'), nv);
+      for (let j = 0; j <= NQ2; j++) for (const k of [5, 8]) { const c = 3 + j * GW + k; const nv = j < NQ2 ? NX[j] : NX.reduce((a, b) => a + b, 0);
+        if (j < NQ2) cS(qf, r, c, nv); else cF(qf, r, c, P.qs.map((qi, jj) => `${CLx(3 + jj * GW + k)}${r + 1}`).join('+'), nv);
         cF(qf, r + 1, c, `${CLx(c)}${tr + 1}+${CLx(c)}${r + 1}`, TV[c] + nv); }
       r += 2;
       fin(qf, fh.length, r);
