@@ -467,11 +467,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 <section class="tab" id="t-fin">
   <div class="card"><h2>قايمة الأسعار</h2>
     <p class="muted">ارفع قايمة أسعار البيع من أوراكل زي ما هي (عمود الصنف، الوحدة، سعر البيع). سعر القطعة بيتضرب في 12 عشان يبقى سعر درزن. الكود الموحد بياخد متوسط أسعار أكواده.</p>
-    <div class="row"><input type="file" id="prFile" accept=".xlsx,.xls,.csv"><button class="s sm" id="prDel">شيل القايمة</button></div>
+    <div class="row"><input type="file" id="prFile" accept=".xlsx,.xls,.csv"><label class="f">سعر الصرف (ريال لكل دولار)<input type="number" id="fxRate" min="0.01" step="0.01" style="width:100px"></label><button class="s sm" id="prDel">شيل القايمة</button></div>
     <div id="prInfo"></div><div id="prMsg"></div>
   </div>
   <div class="card"><h2>تكلفة الدرزن (خام + إكسسوار + تشغيل)</h2>
-    <p class="muted">بالريال للدرزن، لكل خامة + موديل، ولمصر وللسعودية كل واحدة لوحدها. نزّل القالب (فيه الخامات والموديلات اللي عليها توقع، وأي تكلفة اترفعت قبل كده)، املاه وارفعه.</p>
+    <p class="muted">بالدولار للدرزن، لكل خامة + موديل، ولمصر وللسعودية كل واحدة لوحدها. نزّل القالب (فيه الخامات والموديلات اللي عليها توقع، وأي تكلفة اترفعت قبل كده)، املاه وارفعه.</p>
     <div class="row"><button class="s" id="coTpl">نزّل القالب</button><input type="file" id="coFile" accept=".xlsx,.xls"><button class="s sm" id="coDel">شيل التكاليف</button></div>
     <div id="coInfo"></div><div id="coMsg"></div>
   </div>
@@ -481,6 +481,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <div id="finWarn"></div>
     <div class="kpis" id="finKpis"></div>
     <h3>هدف التوقع حسب القناة</h3><div id="finCh"></div>
+    <h3>الهدف حسب نوع الصنف (التوقع)</h3><div id="finType"></div>
     <h3>موازنة الإنتاج بالربع</h3><div id="finQ"></div>
     <h3>بالخامة</h3><div id="finF"></div>
     <p class="muted" id="finNote"></p>
@@ -3185,8 +3186,11 @@ segState.fin ||= 'jal';
 /* ================= الأسعار والموازنة =================
    S.prices = {file, date, cur, list, P: {code: [سعر الدرزن...]}, man: {u: سعر يدوي}}
    S.costs  = {file, date, rows: {'خامة|موديل': [خام مصر, إكسسوار مصر, تشغيل مصر, خام سعودي, إكسسوار سعودي, تشغيل سعودي]}, codes: {كود11: [...]}}
-   كله بالريال. S.set.costSplit = {كود الخامة: % مصر} */
+   الهدف بالريال والتكلفة بالدولار (S.set.fx ريال لكل دولار). S.set.costSplit = {كود الخامة: % مصر} */
 const CK = ['خام', 'إكسسوار', 'تشغيل'];
+const fxRate = () => +S.set.fx > 0 ? +S.set.fx : 3.75; // الهدف بالريال والتكلفة بالدولار
+const TYPES = ['عادي', 'تصفية', 'جاهز (شراء)', 'بيعه = إنتاجه'];
+const finType = it => isDiscM(it, 'fc') ? 'تصفية' : (S.set.asMade || []).includes(it.fabC) ? 'بيعه = إنتاجه' : !isOurs(it) ? 'جاهز (شراء)' : 'عادي';
 const medianOf = a => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); if (!s.length) return null; const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 let PIDX = null, PIDXV = -1;
 function priceIdx() {
@@ -3204,7 +3208,7 @@ function priceOf(it) { // سعر الدرزن بالريال
   return {v: null, src: 'مالوش سعر'};
 }
 const costKey = it => (it.fabC || '') + '|' + (it.modelC || '');
-function costOf(it) { // بالريال للدرزن [خام، إكسسوار، تشغيل] لمصر وللسعودية
+function costOf(it) { // بالدولار للدرزن [خام، إكسسوار، تشغيل] لمصر وللسعودية
   if (!S.costs) return null;
   const x = (S.costs.codes || {})[it.u.slice(0, 11)] || (S.costs.rows || {})[costKey(it)];
   if (!x || !x.some(v => v != null && v !== '')) return null;
@@ -3227,7 +3231,7 @@ function finRows(mode, seg) {
     const pv = shDz.map(s => ours && pr.v && unit ? s * pr.v : 0); // قيمة البيع بس للي ليه تكلفة، عشان الهامش يبقى على نفس الكمية
     const ch = r.dem > 0.0001 && r.demCh ? r.demCh.map(v => v / r.dem) : (r.demCh || [1]).map((v, i) => i ? 0 : 1); // نصيب كل قناة (داخل / تصدير / موقع)
     const valCh = val.map(v => ch.map(sh => v * sh)), qtyCh = qty.map(v => ch.map(sh => v * sh));
-    return {r, it, uf, pr, c, e, ours, unit, qty, val, shDz, rawShare, cost, pv, ch, valCh, qtyCh};
+    return {r, it, uf, pr, c, e, ours, unit, qty, val, shDz, rawShare, cost, pv, ch, valCh, qtyCh, type: finType(it)};
   });
   return {P: R.P, rows};
 }
@@ -3278,7 +3282,7 @@ function costCombos() {
 }
 function costTemplate() {
   const wb = XLSX.utils.book_new(); const old = S.costs || {rows: {}, codes: {}};
-  const guide = [['قالب تكلفة الدرزن — موازنة الإنتاج (بالريال)'], [''], ['1) املا خانات التكلفة بس في شيت "تكلفة الدرزن": تكلفة الدرزن الواحد بالريال.'], ['2) كل بند (خام / إكسسوار / تشغيل) ليه عمود لمصر وعمود للسعودية. لو البند واحد في البلدين اكتبه في الاتنين.'], ['3) الصفوف = كل خامة + موديل ليها توقع بيع. سيب الصف فاضي لو مش بيتصنع عندنا.'], ['4) صنف تكلفته مختلفة عن باقي الخامة+الموديل: اكتبه في شيت "استثناءات بالكود" بالكود 11 رقم.'], ['5) ما تغيّرش أسماء الشيتات ولا العناوين. ارفعه في تبويب "الأسعار والموازنة".']];
+  const guide = [['قالب تكلفة الدرزن — موازنة الإنتاج (بالدولار)'], [''], ['1) املا خانات التكلفة بس في شيت "تكلفة الدرزن": تكلفة الدرزن الواحد بالدولار.'], ['2) كل بند (خام / إكسسوار / تشغيل) ليه عمود لمصر وعمود للسعودية. لو البند واحد في البلدين اكتبه في الاتنين.'], ['3) الصفوف = كل خامة + موديل ليها توقع بيع. سيب الصف فاضي لو مش بيتصنع عندنا.'], ['4) صنف تكلفته مختلفة عن باقي الخامة+الموديل: اكتبه في شيت "استثناءات بالكود" بالكود 11 رقم.'], ['5) ما تغيّرش أسماء الشيتات ولا العناوين. ارفعه في تبويب "الأسعار والموازنة".']];
   const g = XLSX.utils.aoa_to_sheet(guide); g['!cols'] = [{wch: 110}]; g['!views'] = [{RTL: true}];
   const H = ['كود الخامة', 'الخامة', 'كود الموديل', 'الموديل', 'الطلب المتوقع (درزن) — للمعلومية', ...COST_H.slice(0, 3), 'تكلفة الدرزن — مصر', ...COST_H.slice(3), 'تكلفة الدرزن — السعودية', 'ملاحظات'];
   const A = [H]; costCombos().forEach((m, i) => { const R = i + 2, v = old.rows[m.fabC + '|' + m.modelC] || []; A.push([m.fabC, m.fab, m.modelC, m.model, Math.round(m.dem), ...[0, 1, 2].map(k => v[k] ?? null), {f: `IF(COUNT(F${R}:H${R})=0,"",SUM(F${R}:H${R}))`}, ...[3, 4, 5].map(k => v[k] ?? null), {f: `IF(COUNT(J${R}:L${R})=0,"",SUM(J${R}:L${R}))`}, '']); });
@@ -3317,11 +3321,12 @@ document.addEventListener('change', e => { const t = e.target;
   if (t.dataset && t.dataset.split != null) { S.set.costSplit ||= {}; if (t.value === '') delete S.set.costSplit[t.dataset.split]; else S.set.costSplit[t.dataset.split] = Math.max(0, Math.min(100, +t.value)); save(); renderFin(); }
 });
 $('#prDel') && ($('#prDel').onclick = () => { if (confirm('شيل قايمة الأسعار؟ (الأسعار اليدوية هتفضل)')) { S.prices = S.prices && S.prices.man ? {P: {}, man: S.prices.man, cur: 'ريال'} : null; save(); renderFin(); } });
+$('#fxRate') && $('#fxRate').addEventListener('change', e => { const v = +e.target.value; if (v > 0) { S.set.fx = v; save(); renderFin(); } });
 $('#coDel') && ($('#coDel').onclick = () => { if (confirm('شيل ملف التكاليف؟')) { S.costs = null; save(); renderFin(); } });
 
 /* ---------- العرض ---------- */
 function renderFin() {
-  if (curTab !== 'fin') return; const seg = segState.fin || 'jal';
+  if (curTab !== 'fin') return; const seg = segState.fin || 'jal'; const fx = fxRate(); $('#fxRate').value = fx;
   const pn = S.prices && S.prices.P ? Object.keys(S.prices.P).length : 0;
   $('#prInfo').innerHTML = pn ? `<span class="muted">القايمة: <b>${esc(S.prices.file || '')}</b>${S.prices.list ? ' — ' + esc(S.prices.list) : ''} — ${pn.toLocaleString('en-US')} كود — اترفعت ${esc(S.prices.date || '')}</span>` : '<span class="muted">لسه مفيش قايمة أسعار.</span>';
   $('#coInfo').innerHTML = S.costs ? `<span class="muted">التكاليف: <b>${esc(S.costs.file || '')}</b> — ${Object.keys(S.costs.rows || {}).length} خامة+موديل${Object.keys(S.costs.codes || {}).length ? ' + ' + Object.keys(S.costs.codes).length + ' استثناء بالكود' : ''} — اترفعت ${esc(S.costs.date || '')}</span>` : '<span class="muted">لسه مفيش تكاليف. نزّل القالب واملاه وارفعه.</span>';
@@ -3333,8 +3338,8 @@ function renderFin() {
   $('#finKpis').innerHTML = [
     ['هدف المبيعات — التوقع', money(sumA(ta.val)) + ' ريال', CHL.map((c, i) => `${c} ${money(vT[i])}`).join(' — ')],
     SP ? ['هدف المبيعات — خطة المبيعات (الداخل)', money(sumA(tb.val)) + ' ريال', `${money(sumA(tb.qty))} درزن`] : null,
-    ['موازنة الإنتاج', money(budT) + ' ريال', `${money(sumA(tm.shOurs))} درزن من مصانعنا — على ${mode === 'sp' ? 'خطة المبيعات' : 'التوقع'}`],
-    ['الهامش المتوقع على الإنتاج', budT ? money(pvT - budT) + ' ريال' : '-', pvT && budT ? `${Math.round((pvT - budT) / pvT * 100)}% من قيمة بيع اللي هيتصنع` : '-']
+    ['موازنة الإنتاج', money(budT) + ' دولار' + (budT ? ` (≈ ${money(budT * fx)} ريال)` : ''), `${money(sumA(tm.shOurs))} درزن من مصانعنا — على ${mode === 'sp' ? 'خطة المبيعات' : 'التوقع'}`],
+    ['الهامش المتوقع على الإنتاج', budT ? money(pvT - budT * fx) + ' ريال' : '-', pvT && budT ? `${Math.round((pvT - budT * fx) / pvT * 100)}% من قيمة بيع اللي هيتصنع` : '-']
   ].filter(Boolean).map(([a, b, c]) => `<div class="kpi"><small>${a}</small><b>${b}</b><span class="muted">${c}</span></div>`).join('');
   const warn = [];
   if (!pn && !(S.prices && Object.keys(S.prices.man || {}).length)) warn.push('ارفع قايمة الأسعار عشان الأهداف تتحسب.');
@@ -3345,9 +3350,13 @@ function renderFin() {
   const chRow = (lab, vc, qc, spv, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${lab}</td>${CHL.map((c, i) => `<td class="n">${fmt(qc[i])}</td><td class="n">${money(vc[i])}</td>`).join('')}<td class="n">${fmt(sumA(qc))}</td><td class="n"><b>${money(sumA(vc))}</b></td>${SP ? `<td class="n">${money(spv)}</td>` : ''}</tr>`;
   $('#finCh').innerHTML = tableHTML(['الربع', ...CHL.flatMap(c => [[`${c} (درزن)`, 'q'], `${c} (ريال)`]), ['الإجمالي (درزن)', 'q'], ['الإجمالي (ريال)', 'need'], ...(SP ? ['خطة المبيعات — الداخل (ريال)'] : [])],
     [chRow('الإجمالي', vT, qT, tb ? sumA(tb.val) : 0, 'tot'), ...P.qs.map((qi, q) => chRow(qLabel(qi), ta.valCh[q], ta.qtyCh[q], tb ? tb.val[q] : 0))]);
+  // الهدف حسب نوع الصنف
+  const TY = {}; A.rows.forEach(x => { const o = TY[x.type] || (TY[x.type] = {v: P.qs.map(() => 0), q: 0, np: 0}); x.val.forEach((v, q) => o.v[q] += v); o.q += sumA(x.qty); if (!x.pr.v) o.np += sumA(x.qty); });
+  const tyNote = {'عادي': 'منتجات مستمرة (مصانعنا)', 'تصفية': 'التوقع = بيع المتاح كله', 'جاهز (شراء)': 'جاهز بيتشرى (الهند / برا)', 'بيعه = إنتاجه': 'منتج جديد: التوقع = المتاح'};
+  $('#finType').innerHTML = tableHTML(['النوع', 'يعني إيه', ...P.qs.map(qi => qLabel(qi)), ['السنة (ريال)', 'need'], ['التوقع (درزن)', 'q'], 'منه من غير سعر (درزن)'], TYPES.filter(t => TY[t]).map(t => `<tr><td><b>${t}</b></td><td class="muted">${tyNote[t]}</td>${TY[t].v.map(v => `<td class="n">${money(v)}</td>`).join('')}<td class="n"><b>${money(sumA(TY[t].v))}</b></td><td class="n">${fmt(TY[t].q)}</td><td class="n">${TY[t].np > 0.5 ? fmt(TY[t].np) : '-'}</td></tr>`));
   // الموازنة بالربع
-  const qh = ['الربع', ['المطلوب للإنتاج من مصانعنا (درزن)', 'sh'], 'خام', 'إكسسوار', 'تشغيل', ['الموازنة (ريال)', 'need'], 'قيمة بيع اللي هيتصنع (اللي ليه تكلفة)', 'الهامش', 'الهامش %'];
-  const qrow = (lab, v, cls) => { const b = v.raw + v.acc + v.op; return `<tr${cls ? ` class="${cls}"` : ''}><td>${lab}</td><td class="n">${fmt(v.sh)}</td><td class="n">${money(v.raw)}</td><td class="n">${money(v.acc)}</td><td class="n">${money(v.op)}</td><td class="n"><b>${money(b)}</b></td><td class="n">${money(v.pv)}</td><td class="n">${money(v.pv - b)}</td><td>${v.pv && b ? Math.round((v.pv - b) / v.pv * 100) + '%' : '-'}</td></tr>`; };
+  const qh = ['الربع', ['المطلوب للإنتاج من مصانعنا (درزن)', 'sh'], 'خام ($)', 'إكسسوار ($)', 'تشغيل ($)', ['الموازنة ($)', 'need'], 'الموازنة (ريال)', 'قيمة بيع اللي هيتصنع (ريال)', 'الهامش (ريال)', 'الهامش %'];
+  const qrow = (lab, v, cls) => { const b = v.raw + v.acc + v.op; return `<tr${cls ? ` class="${cls}"` : ''}><td>${lab}</td><td class="n">${fmt(v.sh)}</td><td class="n">${money(v.raw)}</td><td class="n">${money(v.acc)}</td><td class="n">${money(v.op)}</td><td class="n"><b>${money(b)}</b></td><td class="n">${money(b * fx)}</td><td class="n">${money(v.pv)}</td><td class="n">${b ? money(v.pv - b * fx) : '-'}</td><td>${v.pv && b ? Math.round((v.pv - b * fx) / v.pv * 100) + '%' : '-'}</td></tr>`; };
   const qv = q => ({sh: tm.shOurs[q], raw: tm.raw[q], acc: tm.acc[q], op: tm.op[q], pv: tm.pv[q]});
   const tot = P.qs.map((x, q) => qv(q)).reduce((s, v) => { for (const k in v) s[k] = (s[k] || 0) + v[k]; return s; }, {});
   $('#finQ').innerHTML = tableHTML(qh, [qrow('الإجمالي', tot, 'tot'), ...P.qs.map((qi, q) => qrow(qLabel(qi), qv(q)))]);
@@ -3356,9 +3365,9 @@ function renderFin() {
   A.rows.forEach(x => { const o = gF(x); o.va += sumA(x.val); o.q1 += x.val[0]; x.valCh.forEach(a => a.forEach((v, i) => o.vc[i] += v)); });
   if (B) B.rows.forEach(x => { gF(x).vb += sumA(x.val); });
   M.rows.forEach(x => { if (!x.ours) return; const o = gF(x); o.sh += sumA(x.shDz); x.cost.forEach(c => { o.raw += c[0]; o.acc += c[1]; o.op += c[2]; }); o.pv += sumA(x.pv); if (sumA(x.shDz) > 0) o.e.push([egyPct(x.it), sumA(x.shDz)]); });
-  const fh = ['الخامة', ['هدف التوقع السنة (ريال)', 'q'], ...CHL.map(c => `منه ${c}`), `منه ${qLabel(P.qs[0])}`, ...(SP ? [['هدف خطة المبيعات (ريال)', 'q']] : []), ['المطلوب للإنتاج (درزن)', 'sh'], ['الموازنة (ريال)', 'need'], 'منها خام', 'الهامش (ريال)', 'نصيب مصر من الإنتاج %'];
+  const fh = ['الخامة', ['هدف التوقع السنة (ريال)', 'q'], ...CHL.map(c => `منه ${c}`), `منه ${qLabel(P.qs[0])}`, ...(SP ? [['هدف خطة المبيعات (ريال)', 'q']] : []), ['المطلوب للإنتاج (درزن)', 'sh'], ['الموازنة ($)', 'need'], 'منها خام ($)', 'الهامش (ريال)', 'نصيب مصر من الإنتاج %'];
   $('#finF').innerHTML = tableHTML(fh, Object.values(F).sort((a, b) => b.va - a.va).filter(o => o.va > 0.5 || o.vb > 0.5 || o.sh > 0.5).map(o => { const b = o.raw + o.acc + o.op; const ew = o.e.reduce((s, [p, w]) => s + p * w, 0) / Math.max(1e-9, o.e.reduce((s, [, w]) => s + w, 0)); const ov = (S.set.costSplit || {})[o.fabC];
-    return `<tr><td>${esc(o.fab)}</td><td class="n">${money(o.va)}</td>${o.vc.map(v => `<td class="n">${money(v)}</td>`).join('')}<td class="n">${money(o.q1)}</td>${SP ? `<td class="n">${money(o.vb)}</td>` : ''}<td class="n">${fmt(o.sh)}</td><td class="n"><b>${money(b)}</b></td><td class="n">${money(o.raw)}</td><td class="n">${b ? money(o.pv - b) : '-'}</td><td>${o.sh > 0.5 && o.fabC ? `<input type="number" min="0" max="100" step="5" data-split="${esc(o.fabC)}" value="${ov ?? ''}" placeholder="${Math.round(ew)}" style="width:70px" title="فاضي = حسب طاقات المصانع">` : '-'}</td></tr>`; }));
+    return `<tr><td>${esc(o.fab)}</td><td class="n">${money(o.va)}</td>${o.vc.map(v => `<td class="n">${money(v)}</td>`).join('')}<td class="n">${money(o.q1)}</td>${SP ? `<td class="n">${money(o.vb)}</td>` : ''}<td class="n">${fmt(o.sh)}</td><td class="n"><b>${money(b)}</b></td><td class="n">${money(o.raw)}</td><td class="n">${b ? money(o.pv - b * fx) : '-'}</td><td>${o.sh > 0.5 && o.fabC ? `<input type="number" min="0" max="100" step="5" data-split="${esc(o.fabC)}" value="${ov ?? ''}" placeholder="${Math.round(ew)}" style="width:70px" title="فاضي = حسب طاقات المصانع">` : '-'}</td></tr>`; }));
   // أصناف من غير سعر
   const np = A.rows.filter(x => !x.pr.v || x.pr.src === 'يدوي').filter(x => sumA(x.qty) > 0.01 || x.pr.src === 'يدوي').sort((a, b) => sumA(b.qty) - sumA(a.qty));
   $('#finNoPrice').innerHTML = np.length ? `<p class="muted">${np.filter(x => !x.pr.v).length} صنف ليه توقع ومالوش سعر في القايمة. اكتب سعر الدرزن بالريال يدوي، وامسحه عشان يرجع للقايمة.</p>` + tableHTML(['الكود', 'الصنف', ['التوقع (درزن)', 'q'], 'سعر الدرزن (ريال)'], np.slice(0, 200).map(x => `<tr><td class="code">${esc(x.it.u)}</td><td>${esc(x.it.name || famProduct(x.it))}</td><td class="n">${fmt(sumA(x.qty))}</td><td><input type="number" min="0" step="5" data-man="${esc(x.it.u)}" value="${x.pr.src === 'يدوي' ? x.pr.v : ''}" style="width:90px"></td></tr>`)) : '<p class="muted">كل أصناف التوقع ليها سعر.</p>';
@@ -3366,7 +3375,7 @@ function renderFin() {
   const nc = {}; M.rows.forEach(x => { if (!x.ours || x.unit || sumA(x.shDz) < 0.01) return; const k = costKey(x.it); const o = nc[k] || (nc[k] = {fab: x.it.fab, model: x.it.model, k, sh: 0}); o.sh += sumA(x.shDz); });
   const ncl = Object.values(nc).sort((a, b) => b.sh - a.sh);
   $('#finNoCost').innerHTML = !S.costs ? '' : ncl.length ? tableHTML(['الخامة', 'الموديل', 'خامة|موديل', ['مطلوب إنتاجه (درزن)', 'sh']], ncl.map(o => `<tr><td>${esc(o.fab)}</td><td>${esc(o.model)}</td><td class="code">${esc(o.k)}</td><td class="n">${fmt(o.sh)}</td></tr>`)) : '<p class="muted">كل اللي مطلوب إنتاجه ليه تكلفة.</p>';
-  const ext = sumA(tm.shExt); $('#finNote').textContent = `كل الأرقام بالريال. الهدف = كمية الطلب في كل ربع × سعر الدرزن من القايمة (الكود الموحد: متوسط أسعار أكواده). التوقع متقسم على الداخل والتصدير والموقع بنصيب كل قناة من مبيعات الصنف في السنين اللي فاتت (بنفس أوزان التوقع)، وبنفس قايمة الأسعار. خطة المبيعات للداخل بس. الموازنة = المطلوب للإنتاج من مصانعنا × (إكسسوار + تشغيل)، والخام على "المطلوب نهائي" بس لأن الخام المثبت اتشرى. تكلفة كل خامة بتتوزع بين مصر والسعودية بنصيب كل مصنع (من طاقات المصانع، أو اكتب النسبة بإيدك).${ext > 0.5 ? ` الجاهز اللي بيتشرى (${fmt(ext)} درزن) مش داخل في الموازنة.` : ''}`;
+  const ext = sumA(tm.shExt); $('#finNote').textContent = `الهدف والهامش بالريال، والتكلفة والموازنة بالدولار (سعر الصرف ${fx}). الهدف = كمية الطلب في كل ربع × سعر الدرزن من القايمة (الكود الموحد: متوسط أسعار أكواده). التوقع متقسم على الداخل والتصدير والموقع بنصيب كل قناة من مبيعات الصنف في السنين اللي فاتت (بنفس أوزان التوقع)، وبنفس قايمة الأسعار. خطة المبيعات للداخل بس. الموازنة = المطلوب للإنتاج من مصانعنا × (إكسسوار + تشغيل)، والخام على "المطلوب نهائي" بس لأن الخام المثبت اتشرى. تكلفة كل خامة بتتوزع بين مصر والسعودية بنصيب كل مصنع (من طاقات المصانع، أو اكتب النسبة بإيدك).${ext > 0.5 ? ` الجاهز اللي بيتشرى (${fmt(ext)} درزن) مش داخل في الموازنة.` : ''}`;
 }
 
 /* ---------- شيتات الإكسل الحية (بالريال) ---------- */
@@ -3377,12 +3386,12 @@ function liveFin(L, add, seg) {
   const cF = (ws, r, c, f, v) => { ws[enc(r, c)] = {t: typeof v === 'string' ? 's' : 'n', v: typeof v === 'string' ? v : rn(v), f}; };
   // 1) جدول التكلفة بالخامة+الموديل (خانات تتعدل)
   const CT = {}; const keys = [...new Set(rows.map(x => costKey(x.it)))].filter(k => /^\d\d\|\d\d$/.test(k)).sort();
-  ['مفتاح (خامة|موديل)', 'الخامة', 'الموديل', ...COST_H.map(h => h + ' (ريال)')].forEach((h, i) => cS(CT, 0, i, h));
+  ['مفتاح (خامة|موديل)', 'الخامة', 'الموديل', ...COST_H.map(h => h + ' (دولار)')].forEach((h, i) => cS(CT, 0, i, h));
   const KR = {}; keys.forEach((k, i) => { const r = i + 1; KR[k] = r + 1; const [f, m] = k.split('|'); const it = rows.find(x => costKey(x.it) === k).it; cS(CT, r, 0, k); cS(CT, r, 1, it.fab || f); cS(CT, r, 2, it.model || m); const v = (S.costs && S.costs.rows[k]) || []; v.forEach((x, j) => { if (x != null && x !== '') cS(CT, r, 3 + j, +x); }); });
   CT['!ref'] = `A1:I${keys.length + 1}`; CT['!views'] = [{RTL: true}]; CT['!cols'] = [12, 24, 34, 12, 12, 12, 12, 12, 12].map(w => ({wch: w})); CT['!autofilter'] = {ref: CT['!ref']};
   const CTN = 'تكلفة الدرزن';
   // 2) شيت الأصناف: صف لكل صف في شيت الحساب (نفس رقم الصف)
-  const W = {}; const H = ['الكود الموحد', 'الخامة', 'الصنف', 'اللون', 'معامل الوحدة', 'في تقرير التوقع', 'في تقرير المبيعات', 'سعر الدرزن (ريال)', 'مصدر السعر', 'مفتاح التكلفة', 'نصيب مصر %', 'جاهز يتشرى؟ (1 = برا الموازنة)', 'خام/درزن', 'إكسسوار/درزن', 'تشغيل/درزن', 'له تكلفة؟'];
+  const W = {}; const H = ['الكود الموحد', 'الخامة', 'الصنف', 'اللون', 'معامل الوحدة', 'في تقرير التوقع', 'في تقرير المبيعات', 'سعر الدرزن (ريال)', 'مصدر السعر', 'مفتاح التكلفة', 'نصيب مصر %', 'جاهز يتشرى؟ (1 = برا الموازنة)', 'خام/درزن ($)', 'إكسسوار/درزن ($)', 'تشغيل/درزن ($)', 'له تكلفة؟', 'نوع الصنف'];
   const base = H.length; const blk = [];
   for (const m of MD) { const MN = m === 'fc' ? 'التوقع' : 'المبيعات'; for (const [k, t] of [['val', 'هدف'], ['sh', 'مطلوب بالدرزن'], ['raw', 'خام'], ['ao', 'إكسسوار+تشغيل'], ['pv', 'قيمة بيع الإنتاج']]) P.qs.forEach((qi, j) => blk.push({m, j, k, h: `${t} ${qLabel(qi)} — ${MN}`})); }
   P.qs.forEach((qi, j) => CHX.forEach((c, ci) => blk.push({m: 'fc', j, k: 'vc' + ci, h: `هدف ${qLabel(qi)} — التوقع — ${c}`})));
@@ -3391,7 +3400,7 @@ function liveFin(L, add, seg) {
   for (const x of rows) {
     const r = x.r - 1, R = x.r, it = x.it; const a = c => `${CL(c)}${R}`; const cc = id => `${C}!${col(id)}${R}`; const pr = priceOf(it), c = costOf(it), e = egyPct(it), ext = isOurs(it) ? 0 : 1;
     cF(W, r, 0, `${cc('key')}&""`, it.u); cF(W, r, 1, `${cc('fab')}&""`, it.fab || it.fabC || ''); cF(W, r, 2, `${cc('prod')}&""`, famProduct(it)); cF(W, r, 3, `${cc('color')}&""`, it.color || ''); cF(W, r, 4, cc('uf'), x.uf); cF(W, r, 5, cc('inF'), x.rf ? 1 : 0); cF(W, r, 6, cc('inS'), x.rsp ? 1 : 0);
-    if (pr.v) cS(W, r, 7, pr.v); cS(W, r, 8, pr.src || 'مالوش سعر'); cS(W, r, 9, costKey(it)); cS(W, r, 10, e); cS(W, r, 11, ext);
+    if (pr.v) cS(W, r, 7, pr.v); cS(W, r, 8, pr.src || 'مالوش سعر'); cS(W, r, 9, costKey(it)); cS(W, r, 10, e); cS(W, r, 11, ext); cS(W, r, 16, finType(it));
     const kr = KR[costKey(it)]; const unit = c ? [0, 1, 2].map(k => e / 100 * c[k] + (1 - e / 100) * c[3 + k]) : [0, 0, 0];
     const ov = S.costs && (S.costs.codes || {})[it.u.slice(0, 11)];
     [0, 1, 2].forEach(k => { if (ov) cF(W, r, 12 + k, `${a(10)}/100*${+ov[k] || 0}+(1-${a(10)}/100)*${+ov[3 + k] || 0}`, unit[k]); else if (kr) cF(W, r, 12 + k, `${a(10)}/100*N('${CTN}'!${CL(3 + k)}${kr})+(1-${a(10)}/100)*N('${CTN}'!${CL(6 + k)}${kr})`, unit[k]); else cS(W, r, 12 + k, 0); });
@@ -3411,23 +3420,31 @@ function liveFin(L, add, seg) {
   // 3) الملخص
   const Sx = {}; let r = 0; const tot = (c0, c1, r0) => { cS(Sx, r, 0, 'الإجمالي'); for (let c = c0; c <= c1; c++) { let v = 0; for (let q = r0; q < r; q++) v += +(Sx[enc(q, c)] || {}).v || 0; cF(Sx, r, c, `SUM(${CL(c)}${r0 + 1}:${CL(c)}${r})`, v); } };
   const val = (m, j, f) => sumA([...RM[m].values()].map(f));
-  cS(Sx, r++, 0, 'أهداف المبيعات وموازنة الإنتاج (بالريال) — غيّر الأسعار (شيت "قيم الأصناف" عمود السعر) أو التكاليف (شيت "تكلفة الدرزن") وكله هيتحسب لوحده'); r++;
+  const fx = fxRate();
+  cS(Sx, r++, 0, 'أهداف المبيعات (ريال) وموازنة الإنتاج (دولار) — غيّر الأسعار (شيت "قيم الأصناف" عمود السعر) أو التكاليف (شيت "تكلفة الدرزن") أو سعر الصرف وكله هيتحسب لوحده'); r++;
+  cS(Sx, r, 0, 'سعر الصرف'); cS(Sx, r, 1, 'ريال لكل دولار'); cS(Sx, r++, 2, fx); r++; const FXA = '$C$3';
   cS(Sx, r++, 0, 'هدف التوقع حسب القناة (ريال)'); ['الربع', ...CHX, 'الإجمالي', ...(MD.includes('sp') ? ['خطة المبيعات — الداخل'] : [])].forEach((h, i) => cS(Sx, r, i, h)); r++; let r0 = r;
   P.qs.forEach((qi, j) => { const R1 = r + 1; cS(Sx, r, 0, qLabel(qi)); CHX.forEach((c, ci) => cF(Sx, r, 1 + ci, `SUM(${RGW(BI['fcvc' + ci + '_' + j])})`, val('fc', j, x => x.valCh[j][ci])));
     cF(Sx, r, 1 + CHX.length, `SUM(B${R1}:${CL(CHX.length)}${R1})`, val('fc', j, x => x.val[j])); if (MD.includes('sp')) cF(Sx, r, 2 + CHX.length, `SUM(${RGW(BI['spval_' + j])})`, val('sp', j, x => x.val[j])); r++; });
   tot(1, CHX.length + (MD.includes('sp') ? 2 : 1), r0); r += 2;
+  // حسب نوع الصنف
+  cS(Sx, r++, 0, 'هدف التوقع حسب نوع الصنف (ريال)'); ['النوع', ...P.qs.map(qi => qLabel(qi)), 'السنة'].forEach((h, i) => cS(Sx, r, i, h)); r++; r0 = r;
+  const TYc = `'${WN}'!$Q$2:$Q$${NR}`;
+  for (const t of TYPES) { const xs = [...RM.fc.values()].filter(x => x.type === t); if (!xs.length) continue; const R1 = r + 1; cS(Sx, r, 0, t);
+    P.qs.forEach((qi, j) => cF(Sx, r, 1 + j, `SUMIFS(${RGW(BI['fcval_' + j])},${TYc},$A${R1})`, sumA(xs.map(x => x.val[j])))); cF(Sx, r, 1 + P.qs.length, `SUM(B${R1}:${CL(P.qs.length)}${R1})`, sumA(xs.flatMap(x => x.val))); r++; }
+  tot(1, P.qs.length + 1, r0); r++; cS(Sx, r++, 0, 'تصفية = التوقع بيع المتاح كله. جاهز = بيتشرى (الهند / برا) ومش في الموازنة. بيعه = إنتاجه = منتج جديد (ريفال)، ومالوش سعر في القايمة لحد دلوقتي.'); r++;
   for (const m of MD) {
-    cS(Sx, r++, 0, `موازنة الإنتاج على ${m === 'fc' ? 'التوقع' : 'خطة المبيعات'} (ريال)`);
-    ['الربع', 'المطلوب للإنتاج من مصانعنا (درزن)', 'خام', 'إكسسوار + تشغيل', 'الموازنة', 'قيمة بيع اللي هيتصنع', 'الهامش', 'الهامش %'].forEach((h, i) => cS(Sx, r, i, h)); r++; r0 = r;
+    cS(Sx, r++, 0, `موازنة الإنتاج على ${m === 'fc' ? 'التوقع' : 'خطة المبيعات'}`);
+    ['الربع', 'المطلوب للإنتاج من مصانعنا (درزن)', 'خام ($)', 'إكسسوار + تشغيل ($)', 'الموازنة ($)', 'الموازنة (ريال)', 'قيمة بيع اللي هيتصنع (ريال)', 'الهامش (ريال)', 'الهامش %'].forEach((h, i) => cS(Sx, r, i, h)); r++; r0 = r;
     P.qs.forEach((qi, j) => { const R1 = r + 1; cS(Sx, r, 0, qLabel(qi)); const rw = val(m, j, x => x.cost[j][0]), ao = val(m, j, x => x.cost[j][1] + x.cost[j][2]), pv = val(m, j, x => x.pv[j]);
       cF(Sx, r, 1, `SUMPRODUCT(${RGW(BI[m + 'sh_' + j])},1-${RGW(11)})`, val(m, j, x => x.ours ? x.shDz[j] : 0)); cF(Sx, r, 2, `SUM(${RGW(BI[m + 'raw_' + j])})`, rw); cF(Sx, r, 3, `SUM(${RGW(BI[m + 'ao_' + j])})`, ao);
-      cF(Sx, r, 4, `C${R1}+D${R1}`, rw + ao); cF(Sx, r, 5, `SUM(${RGW(BI[m + 'pv_' + j])})`, pv); cF(Sx, r, 6, `IF(E${R1}>0,F${R1}-E${R1},0)`, rw + ao > 0 ? pv - rw - ao : 0); cF(Sx, r, 7, `IF(AND(E${R1}>0,F${R1}>0),G${R1}/F${R1},0)`, rw + ao > 0 && pv ? (pv - rw - ao) / pv : 0); Sx[enc(r, 7)].z = '0%'; r++; });
-    tot(1, 6, r0); cF(Sx, r, 7, `IF(AND(E${r + 1}>0,F${r + 1}>0),G${r + 1}/F${r + 1},0)`, 0); Sx[enc(r, 7)].z = '0%'; r += 2;
+      const bd = rw + ao; cF(Sx, r, 4, `C${R1}+D${R1}`, bd); cF(Sx, r, 5, `E${R1}*${FXA}`, bd * fx); cF(Sx, r, 6, `SUM(${RGW(BI[m + 'pv_' + j])})`, pv); cF(Sx, r, 7, `IF(E${R1}>0,G${R1}-F${R1},0)`, bd > 0 ? pv - bd * fx : 0); cF(Sx, r, 8, `IF(AND(E${R1}>0,G${R1}>0),H${R1}/G${R1},0)`, bd > 0 && pv ? (pv - bd * fx) / pv : 0); Sx[enc(r, 8)].z = '0%'; r++; });
+    tot(1, 7, r0); cF(Sx, r, 8, `IF(AND(E${r + 1}>0,G${r + 1}>0),H${r + 1}/G${r + 1},0)`, 0); Sx[enc(r, 8)].z = '0%'; r += 2;
   }
   // بالخامة
   const fabs = [...new Set(rows.map(x => x.it.fab || x.it.fabC || ''))].filter(Boolean).sort(); const SPX = MD.includes('sp');
-  cS(Sx, r++, 0, 'بالخامة — السنة كلها (ريال)');
-  const fhh = ['الخامة', 'هدف التوقع', ...CHX.map(c => `منه ${c}`), `منه ${qLabel(P.qs[0])}`, ...(SPX ? ['هدف خطة المبيعات'] : []), 'المطلوب للإنتاج — التوقع (درزن)', 'الموازنة — التوقع', 'الهامش — التوقع']; fhh.forEach((h, i) => cS(Sx, r, i, h)); r++;
+  cS(Sx, r++, 0, 'بالخامة — السنة كلها (الهدف والهامش بالريال، الموازنة بالدولار)');
+  const fhh = ['الخامة', 'هدف التوقع', ...CHX.map(c => `منه ${c}`), `منه ${qLabel(P.qs[0])}`, ...(SPX ? ['هدف خطة المبيعات'] : []), 'المطلوب للإنتاج — التوقع (درزن)', 'الموازنة — التوقع ($)', 'الهامش — التوقع (ريال)']; fhh.forEach((h, i) => cS(Sx, r, i, h)); r++;
   const FBc = `'${WN}'!$B$2:$B$${NR}`; const sf = (cols, R1) => cols.map(c => `SUMIFS(${RGW(c)},${FBc},$A${R1})`).join('+'); const QJ = P.qs.map((q, j) => j);
   r0 = r;
   for (const f of fabs) { const R1 = r + 1; const xs = [...RM.fc.values()].filter(x => (x.it.fab || x.it.fabC) === f); const vb = SPX ? sumA([...RM.sp.values()].filter(x => (x.it.fab || x.it.fabC) === f).flatMap(x => x.val)) : 0;
@@ -3439,10 +3456,10 @@ function liveFin(L, add, seg) {
     if (SPX) cF(Sx, r, c++, sf(QJ.map(j => BI['spval_' + j]), R1), vb);
     cF(Sx, r, c++, QJ.map(j => `SUMPRODUCT(${RGW(BI['fcsh_' + j])},1-${RGW(11)},--(${FBc}=$A${R1}))`).join('+'), sh);
     const bc = c; cF(Sx, r, c++, sf(QJ.flatMap(j => [BI['fcraw_' + j], BI['fcao_' + j]]), R1), bud);
-    cF(Sx, r, c++, `IF(${CL(bc)}${R1}>0,${sf(QJ.map(j => BI['fcpv_' + j]), R1)}-${CL(bc)}${R1},0)`, bud > 0 ? pv - bud : 0); r++; }
+    cF(Sx, r, c++, `IF(${CL(bc)}${R1}>0,${sf(QJ.map(j => BI['fcpv_' + j]), R1)}-${CL(bc)}${R1}*${FXA},0)`, bud > 0 ? pv - bud * fx : 0); r++; }
   tot(1, fhh.length - 1, r0); r += 2;
   cS(Sx, r++, 0, 'الهدف = الطلب × سعر الدرزن. التوقع متقسم على القنوات بنصيب كل قناة من مبيعات الصنف (بنفس أوزان التوقع)، وخطة المبيعات للداخل بس. الموازنة = المطلوب للإنتاج من مصانعنا × (إكسسوار + تشغيل) + المطلوب نهائي (بعد الخام المثبت) × الخام. تكلفة الدرزن = نصيب مصر × تكلفة مصر + الباقي × تكلفة السعودية. الجاهز اللي بيتشرى مش في الموازنة.');
-  Sx['!ref'] = `A1:${CL(Math.max(fhh.length, 8) - 1)}${r}`; Sx['!views'] = [{RTL: true}]; Sx['!cols'] = [26, ...Array(12).fill(16)].map(w => ({wch: w}));
+  Sx['!ref'] = `A1:${CL(Math.max(fhh.length, 9) - 1)}${r}`; Sx['!views'] = [{RTL: true}]; Sx['!cols'] = [26, ...Array(12).fill(16)].map(w => ({wch: w}));
   add('أهداف وموازنة', Sx); add(CTN, CT); add(WN, W);
 }
 </script>
