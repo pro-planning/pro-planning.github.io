@@ -919,6 +919,7 @@ async function importSales(sheet) {
     it.q[q - 1] += qty; if (mo) { it.m = it.m || Array(12).fill(0); it.m[mo - 1] += qty; } const ch = channelOf(wh); (it.ch[ch] || (it.ch[ch] = [0, 0, 0, 0]))[q - 1] += qty;
     Y.rows++; st.rows++;
     if (dt) { const s = `${dt.y}-${String(dt.m).padStart(2, '0')}-${String(dt.d).padStart(2, '0')}`; if (s > Y.maxDate) Y.maxDate = s; if (!Y.minDate || s < Y.minDate) Y.minDate = s;
+      (it.d || (it.d = {}))[s] = (it.d[s] || 0) + qty; // بيع باليوم (بيتقص بعدين لآخر شهرين) عشان بيع ما بعد تاريخ المخزون
       const h = hij(new Date(dt.y, dt.m - 1, dt.d)); if (h) { it.h = it.h || {}; const k = hKey(h); it.h[k] = (it.h[k] || 0) + qty; } }
     if (!KC.has('#' + kc)) { KC.set('#' + kc, 1); pending.push([key, code, name, unit]); }
   }
@@ -935,6 +936,7 @@ async function importSales(sheet) {
   yrs.splice(0, yrs.length, ...Object.keys(byYear));
   for (const [key, code, name, unit] of pending) touchItem(key, code, name, unit, 'sales');
   const at = new Date().toISOString();
+  for (const y of yrs) { const md = byYear[y].maxDate, cut = md ? iso(addDays(parseISO(md), -62)) : ''; for (const it of Object.values(byYear[y].items)) { if (it.d) { for (const k in it.d) if (k < cut) delete it.d[k]; else it.d[k] = r3(it.d[k]); if (!Object.keys(it.d).length) delete it.d; } } }
   for (const y of yrs) { for (const it of Object.values(byYear[y].items)) { it.q = it.q.map(r3); if (it.m) it.m = it.m.map(r3); if (it.h) for (const k in it.h) it.h[k] = r3(it.h[k]); for (const k in it.ch) it.ch[k] = it.ch[k].map(r3); } S.sales[y] = {file: salesName, at, ...byYear[y]}; }
   refreshItems(); save();
   msg('#salesMsg', `${skipped.length ? `سبت ${skipped.join('، ')} زي ما هي. ` : ''}اتسجل ${yrs.reduce((a, y) => a + byYear[y].rows, 0).toLocaleString()} سطر بيع في ${yrs.join('، ')}، لـ ${new Set(pending.map(p => p[0])).size.toLocaleString()} كود موحد.` +
@@ -1308,7 +1310,11 @@ function prePlanPart(it, ref, end) { // خطة بيع الشهر الحالي: �
   const pp = S.prePlan; if (!pp || !(it.u in pp.items)) return null;
   const [py, pm] = pp.month.split('-').map(Number); if (ref.getFullYear() !== py || ref.getMonth() + 1 !== pm) return null;
   const x = S.sales[py] && S.sales[py].items[it.u]; const sold = x && x.m ? Math.max(0, x.m[pm - 1]) : 0;
-  let v = Math.max(0, (+pp.items[it.u] || 0) * ppPct() - sold);
+  // البيع لحد تاريخ المخزون خرج من المخزون خلاص. اللي اتباع بعده لسه جوه المخزون، فلازم يتخصم:
+  // بيع الفترة = max(خطة الشهر × النسبة، المتباع فعلًا في الشهر) − المتباع لحد تاريخ المخزون
+  const rs = iso(ref), ms = `${py}-${String(pm).padStart(2, '0')}`; let before = sold;
+  if (x && x.d) { before = 0; for (const [k, q] of Object.entries(x.d)) if (k.startsWith(ms) && k <= rs) before += q; before = Math.max(0, Math.min(before, sold)); }
+  let v = Math.max(0, Math.max((+pp.items[it.u] || 0) * ppPct(), sold) - before);
   const next = new Date(py, pm, 1); if (end >= next) v += forecastPeriod(it.u, next, end, it.seg);
   return v;
 }
@@ -1639,9 +1645,12 @@ function renderPrePlan() {
   const pp = S.prePlan; if (!pp) { msg('#ppMsg', 'مفيش خطة — بيع لحد بداية الخطة محسوب من التوقع.', 'inf'); return; }
   const P = planParams(); const ref = S.stock ? parseISO(S.stock.date) || today() : today();
   const [py, pm] = pp.month.split('-').map(Number); let plan = 0, sold = 0, rem = 0;
-  const pc = ppPct(); for (const [k, q] of Object.entries(pp.items)) { plan += +q || 0; const x = S.sales[py] && S.sales[py].items[k]; const s = x && x.m ? Math.max(0, x.m[pm - 1]) : 0; sold += Math.min(s, (+q || 0) * pc); rem += Math.max(0, (+q || 0) * pc - s); }
+  const pc = ppPct(); let aft = 0, noD = 0; const rs = iso(ref), ms = `${py}-${String(pm).padStart(2, '0')}`; const Y = S.sales[py] || {}; const newer = Y.maxDate && Y.maxDate > rs;
+  for (const [k, q] of Object.entries(pp.items)) { plan += +q || 0; const x = Y.items && Y.items[k]; const s = x && x.m ? Math.max(0, x.m[pm - 1]) : 0; let bf = s;
+    if (x && x.d) { bf = 0; for (const [d, v] of Object.entries(x.d)) if (d.startsWith(ms) && d <= rs) bf += v; bf = Math.min(bf, s); } else if (newer && s > 0) noD++;
+    sold += Math.min(bf, (+q || 0) * pc); aft += s - bf; rem += Math.max(0, Math.max((+q || 0) * pc, s) - bf); }
   const ok = ref.getFullYear() === py && ref.getMonth() + 1 === pm;
-  msg('#ppMsg', `ملف <b>${esc(pp.file)}</b> — خطة ${AR_M[pm - 1]} ${py}: ${Object.keys(pp.items).length} صنف، إجمالي ${fmt(plan)} درزن، محسوب منها ${Math.round(pc * 100)}% = ${fmt(plan * pc)}، اتباع منها ${fmt(sold)}، والباقي اللي بيتخصم من المخزون <b>${fmt(rem)}</b>.` + (ok ? '' : ` <b>تاريخ المخزون مش في ${AR_M[pm - 1]}، فالخطة دي مش مستخدمة.</b>`), ok ? 'ok' : 'err');
+  msg('#ppMsg', `ملف <b>${esc(pp.file)}</b> — خطة ${AR_M[pm - 1]} ${py}: ${Object.keys(pp.items).length} صنف، إجمالي ${fmt(plan)} درزن، محسوب منها ${Math.round(pc * 100)}% = ${fmt(plan * pc)}، اتباع منها ${fmt(sold)}${aft > 0.5 ? `، واتباع بعد تاريخ المخزون (${dmy(ref)}) ${fmt(aft)} لسه جوه المخزون` : ''}، واللي بيتخصم من المخزون <b>${fmt(rem)}</b>.` + (newer ? ` <br>البيع مرفوع لحد ${dmy(parseISO(Y.maxDate))} والمخزون بتاريخ ${dmy(ref)}، فاللي اتباع بعد تاريخ المخزون بيتخصم من المتاح لحد ما ترفع مخزون جديد.` : '') + (noD ? ` <b>ملف مبيعات ${py} اترفع بنسخة قديمة من البرنامج ومش فيه البيع باليوم، ارفعه تاني عشان البيع بعد تاريخ المخزون يتحسب صح.</b>` : '') + (ok ? '' : ` <b>تاريخ المخزون مش في ${AR_M[pm - 1]}، فالخطة دي مش مستخدمة.</b>`), ok ? 'ok' : 'err');
 }
 $('#spFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
