@@ -2459,6 +2459,7 @@ function migrate() {
     st.mig1209 = 1;
   }
   if (!st.mig1231) { S.fabPlan = S.fabPlan || {}; S.fabPlan['32'] = Object.assign({}, S.fabPlan['32'], {route: 'rdy'}); st.mig1231 = 1; } // 31/12: الفاس كله جاهز من الهند
+  if (!st.mig1231b) { st.discFc = [...new Set([...(st.discFc || []), '08'])].sort(); st.mig1231b = 1; } // 31/12: الشتوي (08) مفيش إنتاج تاني، تصفية في التوقع
   for (const f of st.factories || []) if (f.hol == null) f.hol = f.id === 'ryd' ? HOL_RYD : f.id === 'egy' ? HOL_EGY : '';
   if (!(st.capVer >= 1)) {
     if (!st.cons || !st.cons.length) st.cons = D.cons;
